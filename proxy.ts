@@ -1,3 +1,18 @@
+/**
+ * The request gate: the Pro workbench's server-side fence and the optional
+ * access-code wall.
+ *
+ * Next 16 replaced the `middleware` file convention with `proxy`, and with it
+ * the Edge-only execution model: a proxy always runs on the Node.js runtime.
+ * That is what lets the workbench gate be decided in one place here - the
+ * build-time public flag AND the server-only runtime/database check are both
+ * readable in this process.
+ *
+ * The `middleware` name still works but is deprecated, and it kept the old
+ * split: Edge middleware cannot see `DATABASE_URL`, so it could only enforce
+ * the public flag and had to leave the complete runtime check to the Node-hosted
+ * routes.
+ */
 import { NextRequest, NextResponse } from 'next/server';
 
 import { isAgentRuntimeConfigured, isProWorkbenchEnabled } from '@/lib/config/feature-flags';
@@ -14,7 +29,7 @@ function bufToHex(buf: ArrayBuffer): string {
     .join('');
 }
 
-/** Verify an HMAC-signed token using Web Crypto API (Edge-compatible) */
+/** Verify an HMAC-signed token with Web Crypto (available in the Node.js runtime, and portable if this file ever runs on Edge) */
 async function verifyToken(token: string, accessCode: string): Promise<boolean> {
   const dotIndex = token.indexOf('.');
   if (dotIndex === -1) return false;
@@ -43,16 +58,14 @@ async function verifyToken(token: string, accessCode: string): Promise<boolean> 
   return mismatch === 0;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Return an actual server-side 404 when either half of the workbench is off.
-  // Edge middleware cannot reliably inspect server-only deployment variables,
-  // so it enforces the public gate and leaves the complete runtime/database
-  // check to Node. A Node-hosted middleware uses the same gate as startup.
-  const canInspectServerRuntime = process.env.NEXT_RUNTIME !== 'edge';
-  const workbenchEnabled =
-    isProWorkbenchEnabled() && (!canInspectServerRuntime || isAgentRuntimeConfigured());
+  // Both halves are readable here: the public flag is inlined at build time and
+  // the server-only half (runtime flag plus a non-empty DATABASE_URL) is plain
+  // environment access in the Node.js runtime this file runs on.
+  const workbenchEnabled = isProWorkbenchEnabled() && isAgentRuntimeConfigured();
   if (!workbenchEnabled && (pathname === '/workbench' || pathname.startsWith('/workbench/'))) {
     return new NextResponse('Not found', { status: 404 });
   }
