@@ -8,6 +8,7 @@ import {
   getPiSessionBoundaryContext,
   getPiSingleRequestOutcome,
   isOpenLiveSession,
+  lectureActionParams,
   normalizeStoredSessionsForRestore,
   retireLiveRequestResources,
   resumeSoftClosingSessionForFollowUp,
@@ -40,6 +41,36 @@ function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
     ...overrides,
   };
 }
+
+describe('lectureActionParams', () => {
+  it('omits optional fields the action does not carry', () => {
+    // A lecture part's `input` becomes a stored chat payload, so an undefined
+    // member here fails the whole stage's chat save at the JSON boundary.
+    expect(
+      lectureActionParams({ id: 'a1', type: 'spotlight', elementId: 'element-1' }),
+    ).toStrictEqual({ elementId: 'element-1' });
+    expect(
+      lectureActionParams({ id: 'a2', type: 'laser', elementId: 'element-1', color: undefined }),
+    ).toStrictEqual({ elementId: 'element-1' });
+    expect(
+      lectureActionParams({ id: 'a3', type: 'discussion', topic: 'Loop invariants' }),
+    ).toStrictEqual({ topic: 'Loop invariants' });
+  });
+
+  it('keeps overrides the action does carry', () => {
+    expect(
+      lectureActionParams({ id: 'a1', type: 'spotlight', elementId: 'element-1', dimOpacity: 0.4 }),
+    ).toStrictEqual({ elementId: 'element-1', dimOpacity: 0.4 });
+    expect(
+      lectureActionParams({ id: 'a2', type: 'discussion', topic: 'Topic', prompt: 'Prompt' }),
+    ).toStrictEqual({ topic: 'Topic', prompt: 'Prompt' });
+  });
+
+  it('produces values that survive a JSON round trip verbatim', () => {
+    const params = lectureActionParams({ id: 'a1', type: 'spotlight', elementId: 'element-1' });
+    expect(JSON.parse(JSON.stringify(params))).toStrictEqual(params);
+  });
+});
 
 describe('normalizeStoredSessionsForRestore', () => {
   it('does not restore transient active or soft-closing statuses', () => {

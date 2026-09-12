@@ -10,6 +10,7 @@ import type { RuntimeSessionInit } from '@openmaic/storage';
 import type { UIMessage } from 'ai';
 import { isEqual } from 'lodash';
 
+import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 import type { ChatMessageMetadata, ChatSession, SessionStatus } from '@/lib/types/chat';
 import type { ChatSessionRecord } from './database';
 
@@ -229,8 +230,19 @@ export function fromLegacyRecords(records: unknown): LegacyChatConversion {
   return { sessions, skippedRows };
 }
 
+/**
+ * The canonical shape of a session for persistence and for change detection.
+ *
+ * Besides narrowing the message window, this drops object members JSON would
+ * drop anyway — the runtime store refuses a payload that cannot round trip
+ * verbatim. Canonicalizing here, at the shared entry point, is what keeps the
+ * desired session comparable with what was written: `changesForSession`
+ * compares these messages against folded stored payloads, so a live message
+ * carrying `undefined` where storage holds nothing would look changed on every
+ * sync and append forever.
+ */
 export function normalizeSession(session: ChatSession): ChatSession {
-  return {
+  return omitUndefinedObjectMembers({
     ...session,
     status:
       session.status === 'active' || session.status === 'soft-closing'
@@ -238,7 +250,7 @@ export function normalizeSession(session: ChatSession): ChatSession {
         : session.status,
     messages: session.messages.slice(-MAX_MESSAGES_PER_SESSION),
     pendingToolCalls: [],
-  };
+  });
 }
 
 export function runtimeSessionId(
@@ -496,7 +508,12 @@ export function buildChatRecordInit(
     ...(Number.isInteger(actionIndex) && actionIndex !== undefined && actionIndex >= 0
       ? { actionIndex }
       : {}),
-    payload,
+    // Chat state is app-owned, so it may hold optional members as `undefined`
+    // (a message part's tool `input`, for instance). The runtime store requires
+    // payloads that survive a JSON round trip verbatim and rejects anything else,
+    // so canonicalize here — the one seam every chat record passes through —
+    // rather than relying on each producer to omit absent fields.
+    payload: omitUndefinedObjectMembers(payload),
   };
 }
 

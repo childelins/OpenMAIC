@@ -15,7 +15,7 @@ import {
   type ElementReference,
 } from '@/lib/types/chat';
 import type { DiscussionRequest } from '@/components/roundtable';
-import type { Action, SpotlightAction, DiscussionAction } from '@/lib/types/action';
+import type { Action } from '@/lib/types/action';
 import type { UIMessage } from 'ai';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { useStageStore } from '@/lib/store';
@@ -78,6 +78,34 @@ export interface EndSessionOptions {
 }
 
 export const MANUAL_STOP_END_OPTIONS: EndSessionOptions = { source: 'manual_stop' };
+
+/** Actions a lecture session records as a badge part on the narration message. */
+type LectureAction = Extract<Action, { type: 'spotlight' | 'laser' | 'discussion' }>;
+
+/**
+ * The `input` recorded for a lecture action part, and therefore a value that
+ * crosses the runtime store's lossless-JSON boundary on every save.
+ *
+ * Optional fields are omitted rather than carried as `undefined`: `JSON` drops
+ * undefined members, so a payload holding one cannot round trip, and the store
+ * refuses it (`assertJsonValue`) — which fails the whole stage's chat save.
+ */
+export function lectureActionParams(action: LectureAction): Record<string, unknown> {
+  switch (action.type) {
+    case 'spotlight':
+      return {
+        elementId: action.elementId,
+        ...(action.dimOpacity === undefined ? {} : { dimOpacity: action.dimOpacity }),
+      };
+    case 'laser':
+      return { elementId: action.elementId };
+    case 'discussion':
+      return {
+        topic: action.topic,
+        ...(action.prompt === undefined ? {} : { prompt: action.prompt }),
+      };
+  }
+}
 
 export interface PreviousLiveSessionContext {
   endSource?: CleanupSource;
@@ -2197,18 +2225,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           messageId,
           actionId: `${action.type}-${now}`,
           actionName: action.type,
-          params:
-            action.type === 'spotlight'
-              ? {
-                  elementId: action.elementId,
-                  dimOpacity: (action as SpotlightAction).dimOpacity,
-                }
-              : action.type === 'laser'
-                ? { elementId: action.elementId }
-                : {
-                    topic: (action as DiscussionAction).topic,
-                    prompt: (action as DiscussionAction).prompt,
-                  },
+          params: lectureActionParams(action),
           agentId: 'default-1',
         });
       }

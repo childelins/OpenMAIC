@@ -131,6 +131,41 @@ describe('buildChatRecordInit', () => {
 
     expect(record).toMatchObject({ sceneId: 'scene-1', actionIndex: 3 });
   });
+
+  it('canonicalizes payload members that JSON would drop', () => {
+    const chat = session();
+    const payload = messagePayload(chat);
+    payload.message = {
+      ...chat.messages[0]!,
+      parts: [
+        {
+          type: 'action-spotlight',
+          actionId: 'spotlight-1',
+          actionName: 'spotlight',
+          input: { elementId: 'element-1', dimOpacity: undefined },
+          state: 'result',
+          output: { success: true },
+        } as unknown as UIMessage<ChatMessageMetadata>['parts'][number],
+      ],
+    };
+
+    const record = buildChatRecordInit(BASE_RUNTIME_ID, payload, chat, 'message:message-1');
+    const canonical = record.payload as typeof payload;
+
+    // The runtime store refuses any payload it cannot JSON round trip verbatim.
+    expect(JSON.parse(JSON.stringify(record.payload))).toStrictEqual(record.payload);
+    expect(canonical.message.parts[0]).toStrictEqual({
+      type: 'action-spotlight',
+      actionId: 'spotlight-1',
+      actionName: 'spotlight',
+      input: { elementId: 'element-1' },
+      state: 'result',
+      output: { success: true },
+    });
+    // Canonicalization copies: the caller's session state keeps its own shape.
+    const input = (payload.message.parts[0] as { input: Record<string, unknown> }).input;
+    expect(Object.hasOwn(input, 'dimOpacity')).toBe(true);
+  });
 });
 
 describe('planChatSync', () => {
@@ -282,5 +317,39 @@ describe('normalizeSession', () => {
   );
   it('preserves terminal statuses', () => {
     expect(normalizeSession(session({ status: 'completed' })).status).toBe('completed');
+  });
+
+  it('drops undefined members so the desired session matches what storage keeps', () => {
+    const chat = session({
+      messages: [
+        {
+          ...message(),
+          parts: [
+            {
+              type: 'action-spotlight',
+              actionId: 'spotlight-1',
+              actionName: 'spotlight',
+              input: { elementId: 'element-1', dimOpacity: undefined },
+              state: 'result',
+            } as unknown as UIMessage<ChatMessageMetadata>['parts'][number],
+          ],
+        },
+      ],
+    });
+
+    const normalized = normalizeSession(chat);
+
+    // Change detection compares these messages against folded stored payloads;
+    // a surviving `undefined` would read as "changed" on every sync.
+    expect(normalized.messages[0]!.parts[0]).toStrictEqual({
+      type: 'action-spotlight',
+      actionId: 'spotlight-1',
+      actionName: 'spotlight',
+      input: { elementId: 'element-1' },
+      state: 'result',
+    });
+    expect(JSON.parse(JSON.stringify(normalized))).toStrictEqual(normalized);
+    // The caller's session is left alone.
+    expect(chat.messages[0]!.parts[0]).toHaveProperty('input.dimOpacity');
   });
 });
