@@ -1869,8 +1869,14 @@ export const useSettingsStore = create<SettingsState>()(
                   !newImageConfig[state.imageProviderId]?.isServerConfigured
                 ) {
                   autoImageProvider = serverImageIds[0];
-                  const models = IMAGE_PROVIDERS[autoImageProvider]?.models;
-                  if (models?.length) autoImageModel = models[0].id;
+                  // A pinned model list is authoritative for image/video
+                  // (`resolveImageModel`/`resolveVideoModel` use its first entry
+                  // as the managed default), so prefer it over the built-in
+                  // catalog — otherwise the auto-selected id is not in the
+                  // server-replaced model list.
+                  autoImageModel =
+                    data.image[autoImageProvider]?.models?.[0] ??
+                    IMAGE_PROVIDERS[autoImageProvider]?.models?.[0]?.id;
                 }
                 if (serverImageIds.length > 0 && !state.imageGenerationEnabled) {
                   autoImageEnabled = true;
@@ -1886,8 +1892,9 @@ export const useSettingsStore = create<SettingsState>()(
                   !newVideoConfig[state.videoProviderId]?.isServerConfigured
                 ) {
                   autoVideoProvider = serverVideoIds[0];
-                  const models = VIDEO_PROVIDERS[autoVideoProvider]?.models;
-                  if (models?.length) autoVideoModel = models[0].id;
+                  autoVideoModel =
+                    data.video?.[autoVideoProvider]?.models?.[0] ??
+                    VIDEO_PROVIDERS[autoVideoProvider]?.models?.[0]?.id;
                 }
                 if (serverVideoIds.length > 0 && !state.videoGenerationEnabled) {
                   autoVideoEnabled = true;

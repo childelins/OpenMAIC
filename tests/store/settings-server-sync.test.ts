@@ -1150,6 +1150,22 @@ describe('fetchServerProviders — Image stale selection', () => {
     // But model should be auto-filled
     expect(store.getState().imageModelId).toBe('doubao-seedream-5-0-260128');
   });
+
+  it('keeps the server-pinned image model when auto-switching providers on first run', async () => {
+    const store = await getStore();
+    // A non-server-configured provider is selected, so the first-run auto-select
+    // re-points to the server's provider (seedream). The pin replaces the
+    // built-in catalog, so the auto-selected model must come from the pin —
+    // falling back to IMAGE_PROVIDERS[seedream].models[0] would land on a model
+    // the server no longer offers.
+    store.setState({ imageProviderId: 'qwen-image', imageModelId: 'qwen-image-max' });
+
+    mockServerResponse({ image: { seedream: { models: ['doubao-seedream-6-0-260501'] } } });
+    await store.getState().fetchServerProviders();
+
+    expect(store.getState().imageProviderId).toBe('seedream');
+    expect(store.getState().imageModelId).toBe('doubao-seedream-6-0-260501');
+  });
 });
 
 describe('fetchServerProviders — Video stale selection', () => {
@@ -1254,6 +1270,20 @@ describe('fetchServerProviders — Video stale selection', () => {
     expect(store.getState().videoModelId).toBe('doubao-seedance-2-0-260128');
     // Provider recovered but generation stays off — user enables manually
     expect(store.getState().videoGenerationEnabled).toBe(false);
+  });
+
+  it('keeps the server-pinned video model when auto-switching providers on first run', async () => {
+    const store = await getStore();
+    // Same contract as image: `VIDEO_<PREFIX>_MODELS` is authoritative on the
+    // server (resolveVideoModel uses its first entry), so the first-run
+    // auto-select must not overwrite it with the built-in catalog's first model.
+    store.setState({ videoProviderId: 'kling', videoModelId: 'kling-v2-6' });
+
+    mockServerResponse({ video: { seedance: { models: ['doubao-seedance-3-0'] } } });
+    await store.getState().fetchServerProviders();
+
+    expect(store.getState().videoProviderId).toBe('seedance');
+    expect(store.getState().videoModelId).toBe('doubao-seedance-3-0');
   });
 });
 
