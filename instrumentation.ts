@@ -105,6 +105,10 @@ export async function register(): Promise<void> {
     return shutdownPromise;
   };
 
-  process.once('SIGTERM', () => void shutdown());
-  process.once('SIGINT', () => void shutdown());
+  // Imported dynamically for the same reason as everything above, plus one of
+  // its own: registering the signals inline made the Edge compilation of this
+  // file report `process.once` as an unsupported Node API on each request it
+  // served. That module's header explains why moving the call here ends it.
+  const { registerProcessSignalHooks } = await import('@/lib/server/process-signal-hooks');
+  registerProcessSignalHooks(shutdown);
 }
