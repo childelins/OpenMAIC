@@ -1,0 +1,2236 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>iPad PWA · 界面草图 · OpenMAIC</title>
+    <style>
+      /* ══════════════════════════════════════════════════════════════════════
+   一次性设计草图。没有构建、没有依赖、不参与应用打包。
+   对照 design/ipad-pwa-page-spec.md —— 每个可切换的选项对应那里的一个问题。
+   配色沿用生产课堂：gray 底 + violet 交互色（不是原型里的 slate/blue）。
+   ══════════════════════════════════════════════════════════════════════ */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      :root {
+        --bg: #eef1f6;
+        --surface: #fff;
+        --surface-2: #f8fafc;
+        --border: #e5e7eb;
+        --border-2: #d1d5db;
+        --fg: #111827;
+        --fg-2: #4b5563;
+        --muted: #9ca3af;
+        --accent: #7c3aed;
+        --accent-2: #6d28d9;
+        --accent-soft: #f5f3ff;
+        --accent-border: #ddd6fe;
+        --amber: #f59e0b;
+        --radius: 16px;
+        --font:
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+          'Segoe UI', Roboto, sans-serif;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--font);
+        -webkit-font-smoothing: antialiased;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      .ico {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .mono {
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: 'tnum';
+      }
+
+      /* ── 页面外壳（不在设备内） ─────────────────────────────────────────── */
+      .appbar {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: rgba(255, 255, 255, 0.86);
+        backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 16px;
+        flex-wrap: wrap;
+      }
+      .appbar h1 {
+        font-size: 14px;
+        font-weight: 700;
+        margin: 0;
+        white-space: nowrap;
+      }
+      .appbar h1 small {
+        display: block;
+        font-weight: 400;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .screens {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        flex: 1;
+      }
+      .screens button {
+        padding: 7px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        color: var(--fg-2);
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .screens button:hover {
+        background: #fff;
+        border-color: var(--border);
+      }
+      .screens button.on {
+        background: var(--accent);
+        color: #fff;
+        border-color: var(--accent);
+      }
+      .appbar-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .appbar-right .lbl {
+        font-size: 11px;
+        color: var(--muted);
+        margin-right: 2px;
+      }
+      .pill {
+        display: flex;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 2px;
+      }
+      .pill button {
+        padding: 5px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        color: var(--fg-2);
+      }
+      .pill button.on {
+        background: var(--accent-soft);
+        color: var(--accent-2);
+        font-weight: 600;
+      }
+
+      /* ── 屏幕容器 + iPad 框 ────────────────────────────────────────────── */
+      .stage {
+        padding: 26px 16px 60px;
+      }
+      .screen {
+        display: none;
+      }
+      .screen.is-active {
+        display: block;
+      }
+      .screen-head {
+        max-width: 1100px;
+        margin: 0 auto 14px;
+      }
+      .screen-head h2 {
+        font-size: 19px;
+        margin: 0 0 4px;
+      }
+      .screen-head p {
+        margin: 0;
+        color: var(--fg-2);
+        font-size: 13px;
+      }
+      .variants {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 14px auto 0;
+        max-width: 1100px;
+        flex-wrap: wrap;
+      }
+      .variants .lbl {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .variants .tag {
+        font-size: 11px;
+        color: var(--muted);
+        border: 1px dashed var(--border-2);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+
+      .canvas-row {
+        display: flex;
+        justify-content: center;
+        margin-top: 18px;
+      }
+      .device-wrap {
+        zoom: var(--scale, 1);
+      }
+      .device {
+        background: #111827;
+        padding: 13px;
+        border-radius: 34px;
+        box-shadow:
+          0 30px 60px -20px rgba(15, 23, 42, 0.45),
+          0 0 0 1px rgba(15, 23, 42, 0.25);
+      }
+      .viewport {
+        position: relative;
+        overflow: hidden;
+        background: var(--surface);
+        border-radius: 22px;
+        width: var(--dw);
+        height: var(--dh);
+        display: flex;
+        flex-direction: column;
+      }
+      .device-cap {
+        text-align: center;
+        font-size: 11.5px;
+        color: var(--muted);
+        margin-top: 9px;
+      }
+      .safe-top {
+        padding-top: max(10px, env(safe-area-inset-top));
+      }
+
+      /* ── 说明卡 ──────────────────────────────────────────────────────── */
+      .notes {
+        max-width: 1100px;
+        margin: 26px auto 0;
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      }
+      body.hide-notes .notes {
+        display: none;
+      }
+      .note {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      .note b {
+        display: block;
+        font-size: 12.5px;
+        margin-bottom: 4px;
+      }
+      .note p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--fg-2);
+        line-height: 1.6;
+      }
+      .note .q {
+        display: inline-block;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: var(--accent-2);
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        border-radius: 5px;
+        padding: 1px 5px;
+        margin-right: 5px;
+        vertical-align: 1px;
+      }
+      .note.warn {
+        border-color: #fde68a;
+        background: #fffbeb;
+      }
+      .note.warn b {
+        color: #b45309;
+      }
+
+      /* ══ 屏内组件 ═══════════════════════════════════════════════════════ */
+
+      /* 启动屏 */
+      .splash {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: linear-gradient(180deg, #f8fafc, #eef1f6);
+      }
+      .brand-mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: linear-gradient(140deg, #8b5cf6, #6d28d9);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 26px;
+        box-shadow: 0 12px 28px -10px rgba(109, 40, 217, 0.6);
+      }
+      .brand-name {
+        font-weight: 700;
+        font-size: 16px;
+        letter-spacing: 0.3px;
+      }
+      .spinner {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 2px solid #e5e7eb;
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .splash small {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      /* 通用顶栏 */
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        flex: none;
+      }
+      .top .grow {
+        flex: 1;
+      }
+      .iconbtn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        color: var(--fg-2);
+      }
+      .iconbtn:hover {
+        background: var(--surface-2);
+      }
+      .corner-pill {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        background: rgba(255, 255, 255, 0.7);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 3px;
+        backdrop-filter: blur(10px);
+      }
+      .corner-pill button {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        color: var(--fg-2);
+      }
+
+      /* ── 待生成页 ─────────────────────────────────────────────────────── */
+      .create {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0 28px 40px;
+        gap: 18px;
+      }
+      .create .greet {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .create h2 {
+        margin: 0;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+      .composer {
+        width: 100%;
+        max-width: 560px;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        box-shadow: 0 18px 40px -22px rgba(15, 23, 42, 0.35);
+        padding: 6px;
+      }
+      .composer textarea {
+        width: 100%;
+        border: 0;
+        outline: 0;
+        resize: none;
+        background: none;
+        font: inherit;
+        font-size: 14px;
+        padding: 14px 14px 6px;
+        min-height: 120px;
+        color: var(--fg);
+        line-height: 1.65;
+      }
+      .composer textarea::placeholder {
+        color: var(--muted);
+      }
+      .composer-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px 8px;
+      }
+      .agent-chip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 5px 10px 5px 5px;
+        font-size: 12px;
+        color: var(--fg-2);
+        background: var(--surface-2);
+      }
+      .ava {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        background: #ede9fe;
+        color: #5b21b6;
+        flex: none;
+      }
+      .send {
+        margin-left: auto;
+        width: 40px;
+        height: 40px;
+        border-radius: 14px;
+        background: var(--accent);
+        color: #fff;
+        display: grid;
+        place-items: center;
+      }
+      .materials {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .material {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 16px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: #fff;
+        font-size: 13px;
+        color: var(--fg-2);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .material:hover {
+        border-color: var(--accent-border);
+        color: var(--accent-2);
+        background: var(--accent-soft);
+      }
+      .create .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      /* ── 课堂库 ───────────────────────────────────────────────────────── */
+      .library {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .lib-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 24px 12px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.92);
+        backdrop-filter: blur(12px);
+      }
+      .lib-head h2 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .count {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 500;
+        margin-left: 4px;
+      }
+      .lib-grid {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 20px 24px 28px;
+        display: grid;
+        gap: 20px 18px;
+        grid-template-columns: repeat(3, 1fr);
+        align-content: start;
+      }
+      .screen[data-qb2='2col'] .lib-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .card {
+        position: relative;
+        text-align: left;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-radius: 14px;
+      }
+      .thumb {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16/9;
+        border-radius: 14px;
+        overflow: hidden;
+        background: linear-gradient(150deg, #f3f4f6, #e5e7eb);
+        border: 1px solid rgba(15, 23, 42, 0.05);
+        padding: 11% 9%;
+        display: flex;
+        flex-direction: column;
+        gap: 7%;
+      }
+      .thumb .tt {
+        height: 9%;
+        width: 64%;
+        border-radius: 3px;
+        background: #374151;
+        opacity: 0.85;
+      }
+      .thumb .tl {
+        height: 6%;
+        border-radius: 3px;
+        background: #9ca3af;
+        opacity: 0.7;
+      }
+      .thumb .tl.s {
+        width: 70%;
+      }
+      .thumb .tl.m {
+        width: 86%;
+      }
+      .thumb .tl.l {
+        width: 96%;
+      }
+      .thumb .chip {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        font-size: 10px;
+        font-weight: 600;
+        color: #5b21b6;
+        background: rgba(237, 233, 254, 0.95);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+      .card-name {
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      .card-meta {
+        font-size: 11.5px;
+        color: var(--muted);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .card-menu {
+        position: absolute;
+        z-index: 3;
+        top: 8px;
+        right: 8px;
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        background: rgba(255, 255, 255, 0.94);
+        border: 1px solid var(--border);
+        color: var(--fg-2);
+        box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.25);
+      }
+      .card-menu:hover {
+        background: #fff;
+        color: var(--fg);
+      }
+      .card.folder .thumb {
+        background: linear-gradient(150deg, #eef2ff, #e0e7ff);
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+      }
+      .folder-glyph {
+        width: 44px;
+        height: 44px;
+        color: #6366f1;
+      }
+      .card.plus {
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        border: 2px dashed var(--border-2);
+        border-radius: 14px;
+        color: var(--muted);
+        min-height: 100%;
+        padding: 22px 0;
+        background: rgba(255, 255, 255, 0.5);
+      }
+      .card.plus:hover {
+        border-color: var(--accent);
+        color: var(--accent-2);
+        background: var(--accent-soft);
+      }
+      .card.plus .plus-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: #fff;
+        border: 1px solid var(--border);
+        display: grid;
+        place-items: center;
+        color: inherit;
+      }
+      .card.plus .plus-icon .ico {
+        width: 22px;
+        height: 22px;
+      }
+      .card.plus span {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      /* 库加载失败 */
+      .lib-error {
+        flex: 1;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 40px;
+        text-align: center;
+      }
+      .screen[data-libstate='error'] .lib-grid {
+        display: none;
+      }
+      .screen[data-libstate='error'] .lib-error {
+        display: flex;
+      }
+      .lib-error .badge {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        background: #fef3c7;
+        color: #b45309;
+        display: grid;
+        place-items: center;
+      }
+      .lib-error h3 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .lib-error p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--fg-2);
+        max-width: 320px;
+      }
+      .btn-primary {
+        height: 40px;
+        padding: 0 18px;
+        border-radius: 12px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      /* ── 课堂页 · 公共 ────────────────────────────────────────────────── */
+      .cls {
+        flex: 1;
+        display: flex;
+        min-height: 0;
+        background: var(--surface-2);
+      }
+      .cls-header {
+        flex: none;
+        height: 64px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px;
+        background: #fff;
+        border-bottom: 1px solid var(--border);
+      }
+      .cls-header .title {
+        flex: 1;
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cls-header .pos {
+        font-size: 11.5px;
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 2px 8px;
+      }
+      .stagepane {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--surface-2);
+      }
+      .surface-switch {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px 6px;
+      }
+      .seg {
+        display: flex;
+        background: #e5e7eb;
+        border-radius: 10px;
+        padding: 2px;
+        font-size: 12.5px;
+      }
+      .seg button {
+        position: relative;
+        padding: 7px 15px;
+        border-radius: 8px;
+        font-weight: 500;
+        color: var(--fg-2);
+      }
+      .seg button.on {
+        background: #fff;
+        color: var(--fg);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+      }
+      .hintdot {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 2px #fff;
+        animation: pulse 1.8s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.45;
+        }
+      }
+      .reco {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--accent-2);
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        border-radius: 999px;
+        padding: 4px 10px;
+      }
+      .screen[data-reco='pill'] .reco {
+        display: flex;
+      }
+      .stagearea {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 8px 14px 14px;
+      }
+      .slide {
+        width: 100%;
+        max-width: var(--slidew, 100%);
+        aspect-ratio: 16/9;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow:
+          0 18px 40px -24px rgba(15, 23, 42, 0.5),
+          0 0 0 1px rgba(15, 23, 42, 0.06);
+        padding: 6% 7%;
+        display: flex;
+        flex-direction: column;
+        gap: 5%;
+      }
+      .slide h3 {
+        margin: 0;
+        font-size: min(5.2cqw, 26px);
+        font-weight: 700;
+      }
+      .slide .li {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        font-size: 13px;
+        color: var(--fg-2);
+      }
+      .slide .bul {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        margin-top: 6px;
+        flex: none;
+      }
+      .board {
+        display: none;
+        width: 100%;
+        max-width: var(--slidew, 100%);
+        height: 100%;
+        background: #fff;
+        border-radius: 12px;
+        border: 1px dashed var(--border-2);
+        padding: 14px;
+        flex-direction: column;
+        gap: 10px;
+        overflow: hidden;
+      }
+      /* QA-2：box = 今天的做法（白板是舞台 16:9 框里的一层 overlay）；fill = 原型 D 的占满窗格 */
+      .screen[data-board='box'] .board {
+        height: auto;
+        aspect-ratio: 16/9;
+      }
+      .board .bd-head {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .board .bd-line {
+        height: 9px;
+        border-radius: 4px;
+        background: #e5e7eb;
+      }
+      .screen[data-surface='board'] .slide {
+        display: none;
+      }
+      .screen[data-surface='board'] .board {
+        display: flex;
+      }
+
+      /* 播放坞 */
+      .dock {
+        flex: none;
+        background: #fff;
+        border-top: 1px solid var(--border);
+        padding: 9px 14px 12px;
+      }
+      .dock-sub {
+        font-size: 12.5px;
+        color: var(--fg);
+        background: #111827;
+        color: #fff;
+        border-radius: 10px;
+        padding: 7px 11px;
+        text-align: center;
+        line-height: 1.45;
+        max-width: 520px;
+        margin: 0 auto 9px;
+      }
+      .dock-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        max-width: 520px;
+        margin: 0 auto;
+      }
+      .dbtn {
+        width: 40px;
+        height: 40px;
+        border-radius: 11px;
+        border: 1px solid var(--border);
+        display: grid;
+        place-items: center;
+        color: var(--fg-2);
+        flex: none;
+      }
+      .dbtn.play {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      .dock-prog {
+        margin-left: 6px;
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dock-prog .mono {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .bar {
+        flex: 1;
+        height: 6px;
+        border-radius: 999px;
+        background: #e5e7eb;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        border-radius: 999px;
+      }
+
+      /* Roundtable（今天竖屏里那个 192px 页脚） */
+      .roundtable {
+        flex: none;
+        height: 192px;
+        background: #fff;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        padding: 8px 12px 10px;
+        gap: 8px;
+      }
+      .rt-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--muted);
+      }
+      .rt-toolbar .tb {
+        width: 26px;
+        height: 22px;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+      }
+      .rt-toolbar .sep {
+        width: 1px;
+        height: 13px;
+        background: var(--border);
+        margin: 0 3px;
+      }
+      .rt-toolbar .cap {
+        font-size: 10.5px;
+        color: var(--muted);
+      }
+      .rt-avatars {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        overflow: hidden;
+      }
+      .rt-ava {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        width: 52px;
+      }
+      .rt-ava .ring {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 15px;
+        background: #ede9fe;
+        color: #5b21b6;
+      }
+      .rt-ava.speaking .ring {
+        box-shadow: 0 0 0 2px var(--accent);
+      }
+      .rt-ava span {
+        font-size: 10px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        width: 100%;
+        text-align: center;
+      }
+      .rt-input {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .rt-input .field {
+        flex: 1;
+        height: 38px;
+        border-radius: 11px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .rt-input .go {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        background: var(--accent);
+        color: #fff;
+        display: grid;
+        place-items: center;
+      }
+
+      /* 标签栏 */
+      .tabbar {
+        flex: none;
+        display: flex;
+        height: 56px;
+        border-top: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.96);
+        padding-bottom: env(safe-area-inset-bottom);
+      }
+      .tabbar button {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: 10.5px;
+        font-weight: 500;
+        color: var(--muted);
+        position: relative;
+      }
+      .tabbar button.on {
+        color: var(--accent);
+      }
+      .tabbar .badge {
+        position: absolute;
+        top: 9px;
+        left: calc(50% + 7px);
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+      }
+
+      /* 横屏三栏 */
+      .rail {
+        flex: none;
+        background: #fff;
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        padding: 12px 10px;
+        gap: 6px;
+        overflow: hidden;
+      }
+      .rail h4 {
+        margin: 2px 6px 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .rail .item {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 8px;
+        border-radius: 9px;
+        font-size: 12.5px;
+        color: var(--fg-2);
+      }
+      .rail .item.on {
+        background: var(--accent-soft);
+        color: var(--accent-2);
+        font-weight: 600;
+      }
+      .rail .num {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #e5e7eb;
+        color: var(--fg-2);
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 600;
+        flex: none;
+      }
+      .rail .item.on .num {
+        background: var(--accent);
+        color: #fff;
+      }
+      .chatrail {
+        flex: none;
+        background: #fff;
+        border-left: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .chat-tabs {
+        flex: none;
+        display: flex;
+        gap: 16px;
+        padding: 12px 16px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .chat-tabs button {
+        padding-bottom: 9px;
+        font-size: 12.5px;
+        color: var(--muted);
+        border-bottom: 2px solid transparent;
+      }
+      .chat-tabs button.on {
+        color: var(--accent);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      .msgs {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .msg {
+        display: flex;
+        gap: 8px;
+      }
+      .msg .who {
+        font-size: 10.5px;
+        color: var(--muted);
+        margin-bottom: 3px;
+      }
+      .msg p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--fg-2);
+        line-height: 1.55;
+        background: var(--surface-2);
+        border-radius: 10px;
+        padding: 7px 10px;
+      }
+      .msg.user {
+        justify-content: flex-end;
+      }
+      .msg.user p {
+        background: var(--accent-soft);
+        color: #4c1d95;
+      }
+      .chat-input {
+        flex: none;
+        padding: 10px 12px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        gap: 8px;
+      }
+
+      /* 场景侧栏 220 / 对话栏 340 */
+      .rail.scenes {
+        width: 220px;
+      }
+      .chatrail {
+        width: 340px;
+      }
+      .screen[data-qa1='off'] .surface-switch {
+        display: none;
+      }
+      .screen[data-qa3='B'] .roundtable {
+        display: none;
+      }
+    </style>
+  </head>
+  <body class="">
+    <svg style="display: none" aria-hidden="true">
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="8" />
+        <path d="M21 21l-4.35-4.35" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24">
+        <circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" />
+        <circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" /></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="M12 2l9 5-9 5-9-5 9-5z" />
+        <path d="M3 12l9 5 9-5" />
+        <path d="M3 17l9 5 9-5" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </symbol>
+      <symbol id="i-msg" viewBox="0 0 24 24">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24">
+        <rect x="2" y="3" width="20" height="14" rx="2" />
+        <path d="M8 21h8M12 17v4" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+      </symbol>
+      <symbol id="i-folder-plus" viewBox="0 0 24 24">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+        <path d="M12 11v6M9 14h6" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6" />
+      </symbol>
+      <symbol id="i-ppt" viewBox="0 0 24 24">
+        <path d="M2 3h20" />
+        <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
+        <path d="M12 16v5M8 21h8" />
+      </symbol>
+      <symbol id="i-zip" viewBox="0 0 24 24">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <path d="M17 8l-5-5-5 5" />
+        <path d="M12 3v12" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M2 12h20" />
+        <path d="M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path
+          d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"
+        />
+      </symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24">
+        <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
+        <path d="M1 14h6M9 8h6M17 16h6" />
+      </symbol>
+      <symbol id="i-up" viewBox="0 0 24 24">
+        <path d="M12 19V5" />
+        <path d="M5 12l7-7 7 7" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 9v4M12 17h.01" />
+        <path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+      </symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24">
+        <path d="M12 19l7-7 3 3-7 7-3-3z" />
+        <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z" />
+        <path d="M2 2l7.6 7.6" />
+        <circle cx="11" cy="11" r="2" />
+      </symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+      </symbol>
+    </svg>
+
+    <header class="appbar">
+      <h1>iPad PWA · 界面草图<small>对照 design/ipad-pwa-page-spec.md</small></h1>
+      <nav class="screens">
+        <button data-goto="splash">① 启动屏</button>
+        <button data-goto="create" class="on">② 待生成页</button>
+        <button data-goto="library">③ 课堂库 · 横屏</button>
+        <button data-goto="library-p">④ 课堂库 · 竖屏</button>
+        <button data-goto="classroom-p">⑤ 课堂页 · 竖屏</button>
+        <button data-goto="classroom-l">⑥ 课堂页 · 横屏</button>
+      </nav>
+      <div class="appbar-right">
+        <span class="lbl">缩放</span>
+        <div class="pill">
+          <button data-zoom="0.5">50%</button>
+          <button data-zoom="0.65">65%</button>
+          <button data-zoom="1" class="on">100%</button>
+        </div>
+        <div class="pill">
+          <button id="notesToggle" class="on">说明</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- ════════════ ① 启动屏 ════════════ -->
+      <section class="screen" data-screen="splash">
+        <div class="screen-head">
+          <h2>① 启动屏 —— 判定期间</h2>
+          <p>
+            「有没有课堂」是异步的（<code>listStages()</code>：IndexedDB 或
+            HTTP），首帧不可能知道答案。
+            所以解析期间画一个<b>中性</b>的屏，而不是先画库再跳到输入区（或反过来）。
+          </p>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 768px; --dh: 1024px">
+                <div class="splash">
+                  <div class="brand-mark">M</div>
+                  <div class="brand-name">OpenMAIC</div>
+                  <div class="spinner"></div>
+                  <small>正在确认你的课堂…</small>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 竖屏 · 768 × 1024</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <b><span class="q">B4.1</span>不许闪</b>
+            <p>回访用户最刺眼的是「输入框闪一下再变成列表」。启动屏是唯一不用猜测的答案。</p>
+          </div>
+          <div class="note">
+            <b><span class="q">B4.2</span>快路径只是加速</b>
+            <p>
+              上次的结论可以缓存进 localStorage 直接画对的面，但 localStorage 会被 ITP 7
+              天清掉，<b>只能是提示、不能是真相</b>。
+            </p>
+          </div>
+          <div class="note warn">
+            <b><span class="q">B4.3</span>失败 ≠ 空</b>
+            <p>
+              <code>listStages()</code> 抛错时若当成「0 门课」，一次网络故障会把回访用户丢进待生成页
+              —— 看起来像「我的课全没了」。必须走错误态。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ ② 待生成页 ════════════ -->
+      <section class="screen is-active" data-screen="create">
+        <div class="screen-head">
+          <h2>② 待生成页 —— 0 门课，或点加号后</h2>
+          <p>
+            今天这块是叠在库上方的常驻 hero（<code>app/page.tsx</code>）。拆出来之后它是独立的一面：
+            输入区垂直居中，材料入口全部是<b>可点按钮</b>。
+          </p>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 768px; --dh: 1024px">
+                <div class="corner-pill">
+                  <button title="语言">
+                    <svg class="ico"><use href="#i-globe" /></svg>
+                  </button>
+                  <button title="主题">
+                    <svg class="ico"><use href="#i-sun" /></svg>
+                  </button>
+                  <button title="设置">
+                    <svg class="ico"><use href="#i-sliders" /></svg>
+                  </button>
+                </div>
+                <div class="create">
+                  <div class="greet">下午好</div>
+                  <h2>想学点什么？</h2>
+                  <div class="composer">
+                    <textarea
+                      placeholder="说一句话就行：想学什么、学到什么程度、有没有指定教材……"
+                    ></textarea>
+                    <div class="composer-foot">
+                      <div class="agent-chip"><span class="ava">陈</span>陈老师</div>
+                      <div class="agent-chip"><span class="ava">明</span>小明</div>
+                      <button class="send" title="开始生成">
+                        <svg class="ico"><use href="#i-up" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="materials">
+                    <button class="material">
+                      <svg class="ico"><use href="#i-file" /></svg>从材料开始
+                    </button>
+                    <button class="material">
+                      <svg class="ico"><use href="#i-ppt" /></svg>导入 PPTX
+                    </button>
+                    <button class="material">
+                      <svg class="ico"><use href="#i-zip" /></svg>导入 ZIP
+                    </button>
+                  </div>
+                  <div class="hint">生成约需 3–8 分钟，可以随时离开</div>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 竖屏 · 768 × 1024</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <b>材料入口是按钮，不是拖拽区</b>
+            <p>
+              现有 <code>ImagePlus</code> /
+              <code>Upload</code> 通道保留为<b>主</b>入口，拖拽只作增强 —— 触屏没有 drag 事件。
+            </p>
+          </div>
+          <div class="note">
+            <b>输入区垂直居中，不是顶到 <code>pt-16</code></b>
+            <p>
+              提交键必须在软键盘弹起时仍可达。这条只能在真 iPad 上验（<code>visualViewport</code>
+              至今未测）。
+            </p>
+          </div>
+          <div class="note">
+            <b><span class="q">QB-4</span>只做适配，不重新设计</b>
+            <p>
+              能力保持不变：<code>AgentBar</code> + 材料上传 +
+              <code>GenerationToolbar</code>。要重新设计视觉是另一份 spec。
+            </p>
+          </div>
+          <div class="note">
+            <b>提交后离开本页</b>
+            <p>走既有 <code>/generation-preview</code>，流程不改。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ ③ 课堂库 · 横屏 ════════════ -->
+      <section class="screen" data-screen="library" data-libstate="ok">
+        <div class="screen-head">
+          <h2>③ 课堂库 —— 有课时的落地页（横屏）</h2>
+          <p>
+            3 栏卡片列表，<b>加号是网格里的一格</b>，永远排最后。今天是
+            <code>grid-cols-2 md:grid-cols-3 lg:grid-cols-4</code>，要砍掉 4 栏那一档。
+          </p>
+        </div>
+        <div class="variants">
+          <span class="lbl">库的状态</span>
+          <div class="pill">
+            <button data-set="libstate=ok" class="on">正常</button>
+            <button data-set="libstate=error">加载失败</button>
+          </div>
+          <span class="tag">← 切换看空态处理（B4.3）</span>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 1024px; --dh: 768px">
+                <div class="library">
+                  <div class="lib-head">
+                    <h2>我的课堂<span class="count">6</span></h2>
+                    <div style="flex: 1"></div>
+                    <button class="iconbtn" title="搜索">
+                      <svg class="ico"><use href="#i-search" /></svg>
+                    </button>
+                    <button class="iconbtn" title="新建文件夹">
+                      <svg class="ico"><use href="#i-folder-plus" /></svg>
+                    </button>
+                    <button class="iconbtn" title="语言">
+                      <svg class="ico"><use href="#i-globe" /></svg>
+                    </button>
+                    <button class="iconbtn" title="主题">
+                      <svg class="ico"><use href="#i-sun" /></svg>
+                    </button>
+                    <button class="iconbtn" title="设置">
+                      <svg class="ico"><use href="#i-sliders" /></svg>
+                    </button>
+                  </div>
+
+                  <div class="lib-grid">
+                    <article class="card folder">
+                      <div class="thumb">
+                        <svg class="ico folder-glyph"><use href="#i-folder" /></svg>
+                      </div>
+                      <div class="card-name">数学</div>
+                      <div class="card-meta">3 门课程</div>
+                    </article>
+
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <span class="chip">互动</span>
+                        <div class="tt"></div>
+                        <div class="tl l"></div>
+                        <div class="tl m"></div>
+                        <div class="tl s"></div>
+                      </div>
+                      <div class="card-name">质数与合数入门</div>
+                      <div class="card-meta">12 页 · 2 天前</div>
+                    </article>
+
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <div class="tt"></div>
+                        <div class="tl m"></div>
+                        <div class="tl l"></div>
+                        <div class="tl s"></div>
+                      </div>
+                      <div class="card-name">分数的意义</div>
+                      <div class="card-meta">9 页 · 5 天前</div>
+                    </article>
+
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <span class="chip">实训</span>
+                        <div class="tt"></div>
+                        <div class="tl s"></div>
+                        <div class="tl l"></div>
+                      </div>
+                      <div class="card-name">万用表的使用</div>
+                      <div class="card-meta">15 页 · 上周</div>
+                    </article>
+
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <div class="tt"></div>
+                        <div class="tl l"></div>
+                        <div class="tl s"></div>
+                        <div class="tl m"></div>
+                      </div>
+                      <div class="card-name">光合作用</div>
+                      <div class="card-meta">11 页 · 上周</div>
+                    </article>
+
+                    <button class="card plus">
+                      <span class="plus-icon"
+                        ><svg class="ico"><use href="#i-plus" /></svg
+                      ></span>
+                      <span>新建课堂</span>
+                    </button>
+                  </div>
+
+                  <div class="lib-error">
+                    <div class="badge">
+                      <svg class="ico"><use href="#i-alert" /></svg>
+                    </div>
+                    <h3>课程列表加载失败</h3>
+                    <p>你的课堂还在，只是这次没读到。检查网络后重试。</p>
+                    <button class="btn-primary">重试</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 横屏 · 1024 × 768</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <b>加号是一格卡片</b>
+            <p>
+              与课程卡同宽同高、虚线框。<b>永远排最后</b>：不参与排序、不进搜索、不可拖拽、不可删除。
+            </p>
+          </div>
+          <div class="note">
+            <b><span class="q">QB-3</span>顺序：文件夹 → 课程卡 → 加号</b>
+            <p>文件夹是设备本地的真实功能，保留在课程卡之前。请确认这个顺序。</p>
+          </div>
+          <div class="note warn">
+            <b>卡片菜单必须常显</b>
+            <p>
+              现在重命名/删除/移动是 hover 才出现的 overlay。iPad 没有 hover，必须改成卡片上常显的
+              <code>⋯</code>（≥44px）。
+            </p>
+          </div>
+          <div class="note warn">
+            <b>拖拽必须另有点击通道</b>
+            <p>
+              <code>app/page.tsx:1710</code> 的 <code>draggable</code> 在触屏完全不触发 ——
+              「移入文件夹」今天在 iPad 上不可达。
+            </p>
+          </div>
+          <div class="note warn">
+            <b>失败态长得像失败，不像空</b>
+            <p>这是 B4.3 的 UI 面：绝不能让「读不到」渲染成「还没有课程」。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ ④ 课堂库 · 竖屏 ════════════ -->
+      <section class="screen" data-screen="library-p" data-qb2="2col">
+        <div class="screen-head">
+          <h2>④ 课堂库 —— 竖屏（这条要你拍板）</h2>
+          <p>
+            768px 宽下 3 栏每格约 <b>228px</b>，缩略图 228×128，卡内文字会被压到 12px
+            边缘。切一下看两种。
+          </p>
+        </div>
+        <div class="variants">
+          <span class="lbl">竖屏栏数</span>
+          <div class="pill">
+            <button data-set="qb2=3col">3 栏（你说的）</button>
+            <button data-set="qb2=2col" class="on">2 栏（建议）</button>
+          </div>
+          <span class="tag">← QB-2</span>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 768px; --dh: 1024px">
+                <div class="library">
+                  <div class="lib-head" style="padding: 14px 16px 12px">
+                    <h2>我的课堂<span class="count">6</span></h2>
+                    <div style="flex: 1"></div>
+                    <button class="iconbtn" title="搜索">
+                      <svg class="ico"><use href="#i-search" /></svg>
+                    </button>
+                    <button class="iconbtn" title="新建文件夹">
+                      <svg class="ico"><use href="#i-folder-plus" /></svg>
+                    </button>
+                    <button class="iconbtn" title="设置">
+                      <svg class="ico"><use href="#i-sliders" /></svg>
+                    </button>
+                  </div>
+                  <div class="lib-grid" style="padding: 16px 16px 24px; gap: 16px 14px">
+                    <article class="card folder">
+                      <div class="thumb">
+                        <svg class="ico folder-glyph"><use href="#i-folder" /></svg>
+                      </div>
+                      <div class="card-name">数学</div>
+                      <div class="card-meta">3 门课程</div>
+                    </article>
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <span class="chip">互动</span>
+                        <div class="tt"></div>
+                        <div class="tl l"></div>
+                        <div class="tl m"></div>
+                      </div>
+                      <div class="card-name">质数与合数入门</div>
+                      <div class="card-meta">12 页 · 2 天前</div>
+                    </article>
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <div class="tt"></div>
+                        <div class="tl m"></div>
+                        <div class="tl l"></div>
+                      </div>
+                      <div class="card-name">分数的意义</div>
+                      <div class="card-meta">9 页 · 5 天前</div>
+                    </article>
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <span class="chip">实训</span>
+                        <div class="tt"></div>
+                        <div class="tl s"></div>
+                      </div>
+                      <div class="card-name">万用表的使用</div>
+                      <div class="card-meta">15 页 · 上周</div>
+                    </article>
+                    <article class="card">
+                      <button class="card-menu" title="更多操作">
+                        <svg class="ico"><use href="#i-more" /></svg>
+                      </button>
+                      <div class="thumb">
+                        <div class="tt"></div>
+                        <div class="tl l"></div>
+                        <div class="tl s"></div>
+                      </div>
+                      <div class="card-name">光合作用</div>
+                      <div class="card-meta">11 页 · 上周</div>
+                    </article>
+                    <button class="card plus">
+                      <span class="plus-icon"
+                        ><svg class="ico"><use href="#i-plus" /></svg
+                      ></span>
+                      <span>新建课堂</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 竖屏 · 768 × 1024</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <b><span class="q">QB-2</span>实测过，比我原先说的乐观</b>
+            <p>
+              竖屏 2 栏每格 <b>361 × 255</b>；3 栏每格 <b>236 × 184</b>。3 栏下课程名仍能一行放下、
+              加号卡也可用 —— 所以 3 栏<b>不是不能做</b>。真正的代价是<b>触摸密度</b>： 40px 的
+              <code>⋯</code> 按钮会占掉 236px 卡宽的 17%，而缩略图只有 236 × 133。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ ⑤ 课堂页 · 竖屏 ════════════ -->
+      <section
+        class="screen"
+        data-screen="classroom-p"
+        data-qa3="B"
+        data-surface="slide"
+        data-reco="dot"
+        data-board="box"
+      >
+        <div class="screen-head">
+          <h2>⑤ 课堂页 · 竖屏 —— 原型变体 D 的落点</h2>
+          <p>
+            分段控件 + 竖轴翻面 +
+            底部标签栏都已实现（M3-3）。剩下的是：<b>播放坞</b>（今天没有进度条）、
+            <b>分段控件跨方向</b>、<b>竖轴手势</b>。
+          </p>
+        </div>
+        <div class="variants">
+          <span class="lbl">舞台窗格</span>
+          <div class="pill">
+            <button data-set="qa3=A">A · 保留 Roundtable</button>
+            <button data-set="qa3=B" class="on">B · 只要播放坞（建议）</button>
+          </div>
+          <span class="lbl" style="margin-left: 10px">面</span>
+          <div class="pill">
+            <button data-set="surface=slide" class="on">课件</button>
+            <button data-set="surface=board">白板</button>
+          </div>
+          <span class="lbl" style="margin-left: 10px">推荐提示</span>
+          <div class="pill">
+            <button data-set="reco=dot" class="on">只有圆点（spec）</button>
+            <button data-set="reco=pill">加文字胶囊</button>
+          </div>
+          <span class="lbl" style="margin-left: 10px">白板尺寸</span>
+          <div class="pill">
+            <button data-set="board=box" class="on">16:9 框（建议）</button>
+            <button data-set="board=fill">占满窗格（原型）</button>
+          </div>
+          <span class="tag">← QA-3 / QA-2 / 提示强度</span>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 768px; --dh: 1024px">
+                <div class="cls" style="flex-direction: column">
+                  <div class="cls-header">
+                    <button class="iconbtn">
+                      <svg class="ico"><use href="#i-left" /></svg>
+                    </button>
+                    <span class="title">质数与合数入门</span>
+                    <span class="pos mono">1/2</span>
+                  </div>
+
+                  <div class="stagepane">
+                    <div class="surface-switch">
+                      <div class="seg">
+                        <button class="on" id="segSlide">课件</button>
+                        <button id="segBoard">白板<i class="hintdot"></i></button>
+                      </div>
+                      <span class="reco"
+                        ><svg class="ico" style="width: 13px; height: 13px">
+                          <use href="#i-pen" /></svg
+                        >老师翻到白板了</span
+                      >
+                    </div>
+
+                    <div class="stagearea" style="--slidew: 704px">
+                      <div class="slide">
+                        <h3>什么是质数？</h3>
+                        <div class="li">
+                          <span class="bul"></span><span>只有 1 和它本身两个约数的自然数</span>
+                        </div>
+                        <div class="li">
+                          <span class="bul"></span><span>2、3、5、7、11 … 都是质数</span>
+                        </div>
+                        <div class="li">
+                          <span class="bul"></span><span>1 不是质数，也不是合数</span>
+                        </div>
+                      </div>
+                      <div class="board">
+                        <div class="bd-head">
+                          <svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-pen" /></svg
+                          >白板 · 真实白板接入后占这一块
+                        </div>
+                        <div class="bd-line" style="width: 62%"></div>
+                        <div class="bd-line" style="width: 80%"></div>
+                        <div class="bd-line" style="width: 44%"></div>
+                        <div class="bd-line" style="width: 70%"></div>
+                      </div>
+                    </div>
+
+                    <div class="roundtable">
+                      <div class="rt-toolbar">
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-left" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-play" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-right" /></svg
+                        ></span>
+                        <span class="sep"></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-pen" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-layers" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-msg" /></svg
+                        ></span>
+                        <span class="cap mono" style="margin-left: auto">03/12</span>
+                      </div>
+                      <div class="rt-avatars">
+                        <div class="rt-ava speaking">
+                          <span class="ring">陈</span><span>陈老师</span>
+                        </div>
+                        <div class="rt-ava"><span class="ring">明</span><span>小明</span></div>
+                        <div class="rt-ava"><span class="ring">红</span><span>小红</span></div>
+                        <div class="rt-ava"><span class="ring">我</span><span>我</span></div>
+                      </div>
+                      <div class="rt-input">
+                        <div class="field">举手发言…</div>
+                        <button class="go">
+                          <svg class="ico" style="width: 16px; height: 16px">
+                            <use href="#i-up" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="dock">
+                      <div class="dock-sub">质数是只有 1 和它本身两个约数的自然数。</div>
+                      <div class="dock-row">
+                        <button class="dbtn">
+                          <svg class="ico"><use href="#i-left" /></svg>
+                        </button>
+                        <button class="dbtn play">
+                          <svg class="ico" style="width: 18px; height: 18px">
+                            <use href="#i-play" />
+                          </svg>
+                        </button>
+                        <button class="dbtn">
+                          <svg class="ico"><use href="#i-right" /></svg>
+                        </button>
+                        <div class="dock-prog">
+                          <span class="mono">03/12</span>
+                          <div class="bar"><i style="width: 25%"></i></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <nav class="tabbar">
+                    <button class="on">
+                      <svg class="ico" style="width: 20px; height: 20px">
+                        <use href="#i-monitor" /></svg
+                      >课堂
+                    </button>
+                    <button>
+                      <svg class="ico" style="width: 20px; height: 20px">
+                        <use href="#i-layers" /></svg
+                      >场景
+                    </button>
+                    <button>
+                      <svg class="ico" style="width: 20px; height: 20px">
+                        <use href="#i-users" /></svg
+                      >成员
+                    </button>
+                    <button>
+                      <svg class="ico" style="width: 20px; height: 20px"><use href="#i-msg" /></svg
+                      >讨论<span class="badge"></span>
+                    </button>
+                  </nav>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 竖屏 · 768 × 1024</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note warn">
+            <b><span class="q">QA-3</span>实测：切换 A / B，课件<b>尺寸完全一样</b></b>
+            <p>
+              我用无头 Chromium 量过：课件在两种情况下都是
+              <b>704 × 396</b>。变的只是<b>舞台区</b>（744 → 552 高）。
+              原因：竖屏下课件是<b>被宽度卡住</b>的，不是被高度卡住。
+            </p>
+          </div>
+          <div class="note">
+            <b>所以 QA-3 不是「空间取舍」</b>
+            <p>
+              既然课件不会变大，问题就纯粹是：<b>竖屏的「课堂」标签里要不要一个讨论输入口</b>？ 选 B
+              的代价只有主动讨论卡（Join/Skip）没有落点 —— 讨论本身仍走「讨论」标签。
+              好处是屏幕下方不再有一块与「讨论」标签重复的面板。
+            </p>
+          </div>
+          <div class="note">
+            <b><span class="q">A-G4</span>进度条是今天完全没有的东西</b>
+            <p>
+              <code>currentPlaybackActionIndex / totalActions</code> 已经算好了，只给了
+              Roundtable，全仓没有任何进度条。播放坞只读，不可拖拽。
+            </p>
+          </div>
+          <div class="note">
+            <b><span class="q">QA-2</span>切「白板」看两种尺寸</b>
+            <p>
+              <b>16:9 框（建议）</b>= 今天的做法：白板是舞台框里的一层 overlay，与课件同尺寸。
+              <b>占满窗格</b>= 原型 D 的做法，但原型里那是<b>占位方框</b>，不是真实白板。
+              改它要动真实白板的坐标系语义，风险高于收益。
+            </p>
+          </div>
+          <div class="note">
+            <b>分段控件与工具栏铅笔共享同一个 <code>whiteboardOpen</code></b>
+            <p>所以两者不可能不一致。推荐点落在「白板」一侧，<b>不自动切屏</b>（ADR D6/D7）。</p>
+          </div>
+          <div class="note">
+            <b>切一下「推荐提示」看强度</b>
+            <p>
+              spec
+              目前写的是<b>只有圆点</b>（INV-3）。但圆点很小，学生可能根本注意不到老师翻到白板了 ——
+              加一个文字胶囊更明确，代价是占横排空间。这个要你定。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ ⑥ 课堂页 · 横屏 ════════════ -->
+      <section class="screen" data-screen="classroom-l" data-qa1="on">
+        <div class="screen-head">
+          <h2>⑥ 课堂页 · 横屏</h2>
+          <p>
+            横屏三栏<b>今天就在工作</b>，本 spec 不动它的树结构 —— 只加分段控件。 注意这里与原型 D
+            的横屏<b>刻意不同</b>：原型是「左舞台 + 右 21rem 三合一栏」，生产是三栏。
+          </p>
+        </div>
+        <div class="variants">
+          <span class="lbl">分段控件</span>
+          <div class="pill">
+            <button data-set="qa1=on" class="on">显示（建议）</button>
+            <button data-set="qa1=off">隐藏（现状）</button>
+          </div>
+          <span class="tag">← QA-1</span>
+        </div>
+        <div class="canvas-row">
+          <div class="device-wrap">
+            <div class="device">
+              <div class="viewport" style="--dw: 1024px; --dh: 768px">
+                <div class="cls" style="flex-direction: row">
+                  <aside class="rail scenes">
+                    <h4>
+                      <svg class="ico" style="width: 13px; height: 13px">
+                        <use href="#i-layers" /></svg
+                      >场景
+                    </h4>
+                    <div class="item on"><span class="num">1</span><span>什么是质数</span></div>
+                    <div class="item"><span class="num">2</span><span>合数与分解</span></div>
+                  </aside>
+
+                  <div class="stagepane">
+                    <div class="cls-header">
+                      <button class="iconbtn">
+                        <svg class="ico"><use href="#i-left" /></svg>
+                      </button>
+                      <span class="title">质数与合数入门</span>
+                      <span class="pos mono">1/2</span>
+                    </div>
+                    <div class="surface-switch">
+                      <div class="seg">
+                        <button class="on">课件</button>
+                        <button>白板<i class="hintdot"></i></button>
+                      </div>
+                    </div>
+                    <div class="stagearea" style="--slidew: 560px">
+                      <div class="slide">
+                        <h3>什么是质数？</h3>
+                        <div class="li">
+                          <span class="bul"></span><span>只有 1 和它本身两个约数</span>
+                        </div>
+                        <div class="li"><span class="bul"></span><span>2、3、5、7、11 …</span></div>
+                      </div>
+                    </div>
+                    <div class="roundtable">
+                      <div class="rt-toolbar">
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-left" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-play" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 15px; height: 15px">
+                            <use href="#i-right" /></svg
+                        ></span>
+                        <span class="sep"></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-pen" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-layers" /></svg
+                        ></span>
+                        <span class="tb"
+                          ><svg class="ico" style="width: 14px; height: 14px">
+                            <use href="#i-msg" /></svg
+                        ></span>
+                        <span class="cap mono" style="margin-left: auto">03/12</span>
+                      </div>
+                      <div class="rt-avatars">
+                        <div class="rt-ava speaking">
+                          <span class="ring">陈</span><span>陈老师</span>
+                        </div>
+                        <div class="rt-ava"><span class="ring">明</span><span>小明</span></div>
+                        <div class="rt-ava"><span class="ring">红</span><span>小红</span></div>
+                      </div>
+                      <div class="rt-input">
+                        <div class="field">举手发言…</div>
+                        <button class="go">
+                          <svg class="ico" style="width: 16px; height: 16px">
+                            <use href="#i-up" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <aside class="chatrail">
+                    <div class="chat-tabs">
+                      <button class="on">讨论</button>
+                      <button>笔记</button>
+                    </div>
+                    <div class="msgs">
+                      <div class="msg">
+                        <span class="ava">明</span>
+                        <div>
+                          <div class="who">小明</div>
+                          <p>那 1 到底算不算质数？</p>
+                        </div>
+                      </div>
+                      <div class="msg">
+                        <span class="ava">陈</span>
+                        <div>
+                          <div class="who">陈老师</div>
+                          <p>好问题。1 只有一个约数，所以它不是质数。</p>
+                        </div>
+                      </div>
+                      <div class="msg user">
+                        <div>
+                          <div class="who" style="text-align: right">我</div>
+                          <p>那 2 呢？</p>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="chat-input">
+                      <div
+                        class="field"
+                        style="
+                          flex: 1;
+                          height: 38px;
+                          border-radius: 11px;
+                          border: 1px solid var(--border);
+                          background: var(--surface-2);
+                          display: flex;
+                          align-items: center;
+                          padding: 0 12px;
+                          font-size: 12.5px;
+                          color: var(--muted);
+                        "
+                      >
+                        发言…
+                      </div>
+                      <button
+                        class="go"
+                        style="
+                          width: 38px;
+                          height: 38px;
+                          border-radius: 11px;
+                          background: var(--accent);
+                          color: #fff;
+                          display: grid;
+                          place-items: center;
+                        "
+                      >
+                        <svg class="ico" style="width: 16px; height: 16px">
+                          <use href="#i-up" />
+                        </svg>
+                      </button>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            </div>
+            <div class="device-cap">iPad 横屏 · 1024 × 768</div>
+          </div>
+        </div>
+        <div class="notes">
+          <div class="note">
+            <b><span class="q">QA-1</span>切一下看分段控件在横屏是否多余</b>
+            <p>
+              加上去：横屏就有两个控件管同一件事（分段控件 + 工具栏铅笔）。不加：横屏看不出 D
+              的签名设计。 我的建议是加上，并保留铅笔 —— 白板打开时铅笔的语义是「最小化」，不重复。
+            </p>
+          </div>
+          <div class="note warn">
+            <b>横屏 ≠ 原型 D，这是刻意的</b>
+            <p>
+              改成原型的「左舞台 + 右 21rem」要把 <code>ChatArea</code> 在三列间搬迁 → React
+              会卸载重挂它 → <b>旋转 iPad 会打断正在讲的课</b>。<code>b98b070</code>
+              已把这条写成硬约束。
+            </p>
+          </div>
+          <div class="note">
+            <b><span class="q">A-G5</span>工具栏按钮是 24px</b>
+            <p>那排图标今天按光标尺寸做的，低于手指能可靠命中的下限。触摸目标要提到 40–44px。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        // 屏幕切换
+        var btns = document.querySelectorAll('[data-goto]');
+        btns.forEach(function (b) {
+          b.addEventListener('click', function () {
+            document.querySelectorAll('.screen').forEach(function (s) {
+              s.classList.toggle('is-active', s.dataset.screen === b.dataset.goto);
+            });
+            btns.forEach(function (x) {
+              x.classList.toggle('on', x === b);
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+
+        // 屏内选项切换（data-set="key=value" 写到最近的 .screen 上）
+        document.querySelectorAll('[data-set]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var kv = b.dataset.set.split('=');
+            var sec = b.closest('.screen');
+            sec.dataset[kv[0]] = kv[1];
+            b.parentElement.querySelectorAll('[data-set]').forEach(function (x) {
+              x.classList.toggle('on', x === b);
+            });
+            if (kv[0] === 'surface') {
+              var s = sec.querySelector('#segSlide'),
+                d = sec.querySelector('#segBoard');
+              if (s && d) {
+                s.classList.toggle('on', kv[1] === 'slide');
+                d.classList.toggle('on', kv[1] === 'board');
+              }
+            }
+          });
+        });
+
+        // 分段控件点了也切面（让草图像真的）
+        document.querySelectorAll('#segSlide,#segBoard').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var sec = b.closest('.screen');
+            var next = b.id === 'segBoard' ? 'board' : 'slide';
+            sec.dataset.surface = next;
+            sec.querySelector('#segSlide').classList.toggle('on', next === 'slide');
+            sec.querySelector('#segBoard').classList.toggle('on', next === 'board');
+            sec.querySelectorAll('[data-set^="surface="]').forEach(function (x) {
+              x.classList.toggle('on', x.dataset.set === 'surface=' + next);
+            });
+          });
+        });
+
+        // 缩放
+        document.querySelectorAll('[data-zoom]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            document.documentElement.style.setProperty('--scale', b.dataset.zoom);
+            b.parentElement.querySelectorAll('[data-zoom]').forEach(function (x) {
+              x.classList.toggle('on', x === b);
+            });
+          });
+        });
+
+        // 说明开关
+        document.getElementById('notesToggle').addEventListener('click', function () {
+          var on = document.body.classList.toggle('hide-notes');
+          this.classList.toggle('on', !on);
+        });
+      })();
+    </script>
+  </body>
+</html>
