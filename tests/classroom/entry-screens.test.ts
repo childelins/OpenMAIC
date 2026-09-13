@@ -231,6 +231,26 @@ describe('entry screen', () => {
     expect(byId('back-to-library')).toBeNull();
   });
 
+  it('leaves no course action reachable only by hovering', async () => {
+    // iPad has no hover. Every per-course control must therefore be visible to
+    // a coarse pointer, not revealed by one — `pointer-coarse:opacity-100` is
+    // the mechanism this repo already used for the move-to-folder button, and
+    // rename/delete had simply never been given it.
+    mocks.listStages.mockResolvedValue([course]);
+    await render();
+
+    const controls = ['classroom.delete', 'classroom.rename'].map((label) =>
+      container!.querySelector(`[aria-label="${label}"]`),
+    );
+    for (const control of controls) {
+      expect(control).not.toBeNull();
+      expect(control!.className).toContain('pointer-coarse:opacity-100');
+      // 36px, against the 28px these were. jsdom does no layout, so this pins
+      // the utility rather than a measured box.
+      expect(control!.className).toContain('size-9');
+    }
+  });
+
   it('keeps the composer out of the way while the answer is unknown', async () => {
     // Nothing about "has this student been here before" is knowable on the
     // first paint, so neither screen may show — a composer that flashes and
