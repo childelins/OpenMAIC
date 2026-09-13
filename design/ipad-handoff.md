@@ -12,8 +12,9 @@
 | 客户端形态 | **iPad = PWA 复用现有前端**；服务端 API 化是为了解耦与安全边界，**不是为了换客户端**（ADR D1） |
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
 | 已实测 | M1-1/M1-3/M1-5 已实现，只剩 M1-4（生成落本地磁盘）与 M1-6（账号身份） | 见 findings |
-| **下一步** | **M1-4**：生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）。**它现在是最后一个已知硬缺口**，也是 iPad 长任务体验的前提 |
+| **下一步** | 两条线：① **M1-4** 生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）—— **结构性硬缺口**，也是 iPad 长任务体验的前提；② **M3-PWA 的尾巴**：竖屏缺的 5 个控件 + QA-5（推荐提示强度）。详见下方「M3-PWA」 |
 | **M3 已完成** | **M3-1 可安装性 ✅ · M3-2 白板两态 ✅ · M3-3 竖屏外壳 ✅**。计划、侦察结论与「本机无法在浏览器验证」这一未决项见下方「M3」一节 |
+| **M3-PWA 已完成** | **入口/课堂库拆分 ✅ · 竖屏播放坞 ✅ · 分段控件跨方向 ✅ · 翻面手势 ✅ · 课堂库触屏可达性 ✅**（4 个提交，2026-09-13）。计划与实测见 `design/ipad-pwa-page-spec.md`，**发现的一个会卡死播放的坑见下方「M3-PWA」一节** |
 | 已完成 | **M1-2a ✅** 服务端选模型；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
 | 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
 | 已完成 | **M1-5 ✅** usage 账本与配额计数器落 Postgres（`DATABASE_URL` 有则用库，无则保留文件） |
@@ -26,6 +27,8 @@
 | 文件 | 读它来回答什么 |
 |---|---|
 | `design/ipad-handoff.md`（本文） | 现在在哪、下一步做什么、环境怎么跑 |
+| `design/ipad-pwa-page-spec.md` | **两块页面的实现 spec**：课堂页（原型 D）+ 入口与课堂库。含已实现状态、实测数据、**竖屏丢失的 5 个控件** |
+| `design/mockups/` | 可交互的界面草图（单文件 HTML + 12 张 PNG + 可复现的导出脚本）。**看不到版式时先看这个** |
 | `design/adr-0001-ipad-client-and-server-api.md` | 定了哪些事、为什么、否决了什么（D1–D7） |
 | `design/ipad-spike-findings.md` | M0 实测数据、M1 工作清单、已知的坑 |
 | `design/ipad-prototype.md` | 四个原型变体、为什么选 D、白板决定的实现后果 |
@@ -247,18 +250,25 @@ findings §3 先写「服务端持有可用凭据：anthropic、qwen」，然后
 | 凭据的权威来源 | **服务端进程环境 ∪ `.env.local`**，冲突时进程环境赢。`.env.local` 里的空值**没有**否决权 |
 | 查端口用 `ss -ltnp` | **别用 `lsof`**，见下方「坑 3」 |
 
-### 三个可运行的产物
+### 四个可运行的产物
 
 ```bash
 pnpm dev                    # 起服务（默认 3000）
 node scripts/spike-api-contract.mjs              # 服务端 API 契约探针（免费检查）
 node scripts/spike-api-contract.mjs --generate   # + 一次真实生成（花钱）
 pnpm prototype:ipad         # iPad 课堂外壳原型，四个变体
+
+# 界面草图（单文件 HTML，零依赖，不参与构建）—— 想看版式时用这个
+cd design/mockups && python3 -m http.server 4173 --bind 0.0.0.0
+#   电脑 http://localhost:4173/ipad-pwa-screens.html
+#   iPad http://<局域网 IP>:4173/ipad-pwa-screens.html
+node design/mockups/export-screens.mjs           # 改完 HTML 重新导出那 12 张 PNG
 ```
 
 - 探针会在 <http://127.0.0.1:3000> 已就绪时自动读取 `.env.local` 的 access code（**只打印长度，从不打印值**）
 - 原型页面：`/prototype/ipad-classroom?variant=A|B|C|D`
 - 真机自检页：`/spike/ipad`（**待你在 iPad 上跑**）
+- 两个入口页面：`/`（入口/课堂库）与 `/classroom/[id]`（课堂）
 
 ---
 
@@ -293,7 +303,7 @@ M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改
 
 ---
 
-## M3 · iPad 页面实现 · 计划（进行中，2026-09-13）
+## M3 · iPad 页面实现 · 计划（**已完成**，2026-09-13）
 
 目标：把原型变体 D 折进真实页面，按生产标准重写（`design/ipad-prototype.md` 的「时序」）。
 
@@ -395,6 +405,59 @@ M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改
 
 ---
 
+## ✅ M3-PWA · 两块页面（已完成，2026-09-13）
+
+用户拍板后按 `design/ipad-pwa-page-spec.md` 实现，拆为 4 个提交（分支 `feat/ipad-pwa-pages`）：
+
+| 提交 | 内容 |
+|---|---|
+| `4d2f7f8` | 竖屏播放坞 `TransportDock`（旁白 + 只读进度条 + 40/44px 控件） |
+| `75535a2` | 分段控件跨方向 + 竖轴手势 `useSurfaceGesture` |
+| `e0b3588` | 入口与课堂库拆分（`lib/classroom/entry-view.ts`） |
+| `e722404` | 课堂库触屏可达性（重命名/删除不再只靠 hover） |
+
+### ⚠️ 最重要的一个发现：竖屏不挂 `Roundtable` 会**卡死播放**
+
+spec 原文写「代价只是主动讨论卡在竖屏没落点，标签栏的 `badges` 已有」——**那是错的**。
+
+- `lib/playback/engine.ts:714`：讨论触发时引擎**就停在那里**，等 `confirmDiscussion()` 或 `skipDiscussion()`
+- 自动跳过是 **`ProactiveCard` 自己的计时器**（`components/chat/proactive-card.tsx:96-118`），而全仓只有 `Roundtable` 渲染那张卡
+- 标签栏的 badge 只画个点，**不会调 `skipDiscussion`**
+
+→ 如果照 spec 原文去掉 `Roundtable` 而不管那张卡，**学生没有渠道回答，引擎永远不继续**。
+已修：竖屏由 `TransportDock` 托管 `ProactiveCard`（`anchorRef` 锚在 dock 上方），
+并有集成测试驱动一次触发并断言 `skip` 真的到达引擎。
+
+**任何以后再动「某个方向不渲染某个组件」的改动，先查它是否是某一引擎状态的唯一出口。**
+
+### 竖屏目前缺的 5 个控件（未解决，见 spec QA-3）
+
+音量/静音、播放倍速、自动播放、演示切换、课件元素拾取 —— 这五项住在 `Roundtable` 的工具栏里，
+而那个工具栏是一个整体（没有 `hideToolbar` 这种粒度），所以竖屏 + playback 下它们**不可达**。
+下一步可选：dock 上加一个 `⋯` 溢出入口（小 sheet），或者给 `Roundtable` 加 `compact` 变体。
+
+### 两条实测数据（避免了错误的争论）
+
+1. **竖屏课件尺寸与是否保留 `Roundtable` 无关**：两种情况都是 **704×396**（768×1024）。
+   课件是被**宽度**卡住的，不是高度。所以那个取舍不关乎空间，只关乎「要不要一个讨论输入口」。
+2. **`sceneViewerHeight` 那个内联 `height` 是失效的**：canvas 盒同时有 `flex-1`（`flex-basis: 0%`），
+   在列向 flex 容器里 **basis 覆盖 height**。无头 Chromium 实测：600px 容器 → 80+40+288+192，零溢出。
+   （这意味着横屏加一行控件不会挤出布局，但也意味着以后别信那个算式。）
+
+### 一次性产物
+
+`design/mockups/` 是设计评审产物，详情见文末「一次性产物」表；在 iPad 上看的方法见上方「四个可运行的产物」。
+
+### 剩下的未决问题（在 spec 的 Part C）
+
+QA-1（横屏分段控件）与 QA-3 的选型（B）已按推荐实现；**未定的是**：
+QA-2（白板 16:9 框 vs 占满窗格，现按 16:9）、QA-4（手势仅触控，已按此实现）、
+**QA-5（推荐提示：圆点还是加文字胶囊 —— 当前只有圆点，768px 下可能等于没提示）**、
+QB-1（单路由 vs `/` + `/new`，现为单路由）、QB-2（竖屏 3 栏，已按 3 栏实现）、
+QB-3（文件夹→课程→加号顺序，已按此）、QC-1（“生成过”的判定信号）。
+
+---
+
 ## 已知的坑
 
 全仓通用的两个坑（陈旧 Turbopack 缓存伪造 404、throwaway 产物不得提升为生产代码）已移到 [`AGENTS.md`](../AGENTS.md)—— 它们每轮都该被看到，不属于 iPad 工作专有。
@@ -450,10 +513,14 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 | 项 | 为什么还没定 |
 |---|---|
 | **BYOK 是否允许** | **已定：允许**（M1-2b，2026-09-13） |
-| **学生覆盖白板是否跨场景保持** | 每场景重置为跟随推荐，还是全程保持学生选择。见 ADR D6 |
-| **「老师推荐白板」在 UI 上怎么表现** | 至少能告知而不抢屏幕。建议：D 的分段控件上出现提示点，不自动切换 |
+| **学生覆盖白板是否跨场景保持** | **已定：跨场景保持**（M3-2） |
+| **「老师推荐白板」在 UI 上怎么表现** | **部分已定**：分段控件 `[白板]` 侧一个小圆点，不自动切屏（M3-3/M3-PWA）。**未定的是强度**：768px 下圆点可能等于没提示 —— spec QA-5，建议圆点常驻 + 首次推荐时一次性文字胶囊 |
 | **usage 落库的表设计** | M1-5。现在写 `data/usage/*.jsonl` |
 | **生成服务端化的队列方案** | M1-4。建议复用 `lib/server/agent-runtime/` 的 lease 模型，而不是引入 pg-boss 之类 |
+| **竖屏丢掉的那 5 个控件怎么办** | 音量/倍速/自动播放/演示/元素拾取。dock 加 `⋯` 溢出入口，还是给 `Roundtable` 加 `compact` 变体。见 spec QA-3 |
+| **白板占 16:9 框还是占满窗格** | 现按 16:9（今天的做法）。spec QA-2：原型 D 的「占满」只是占位方框，改真实白板坐标系风险高于收益 |
+| **入口是单路由还是 `/` + `/new`** | 现为单路由 view 状态（QB-1）。代价：待生成页没有可分享地址，且浏览器返回键会离开应用 |
+| **「生成过课堂」用哪个信号判定** | 现为 `listStages()` 非空（QC-1）。若按「点过生成」算，需要额外的本地标记 |
 
 ---
 
@@ -467,6 +534,8 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 | **不要把离线当数据源** | 已修正为：离线是**服务端 API 响应的缓存层**，不是数据源 |
 | **不要以 Vercel 为默认部署目标** | 生成路径依赖 fs 与长任务（M1-4 之前无法托管） |
 | **不要给 `DEFAULT_MODEL` 加代码回落** | 注释说明了刻意的取舍：宁可真失败，不静默选供应商默认 |
+| **不要让竖屏不挂某个组件，而它是唯一能解卡引擎的出口** | M3-PWA 踩过：去掉 `Roundtable` 就没人能回答主动讨论卡，而引擎在触发点**无限等待**（`engine.ts:714`）。以后再动「某方向不渲染 X」之前，先查 X 是否持有一引擎状态 |
+| **不要相信 `PlaybackChromeRoot` 里 `sceneViewerHeight` 那个算式** | 它旁边就是 `flex-1`（`flex-basis: 0%`），实测 **basis 覆盖内联 height** —— 真正决定布局的是 flex，算式只影响可读性 |
 
 ---
 
@@ -474,11 +543,12 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 | 路径 | 何时删 |
 |---|---|
-| `app/prototype/ipad-classroom/` | M3 把 D 落地后 |
+| `app/prototype/ipad-classroom/` | **M3-PWA 已把 D 落地，现在就可以删** —— 但删前按 `design/ipad-prototype.md` 的「时序」先把四个变体整体提交到一次性分支 |
 | `components/prototype/PrototypeSwitcher.tsx` | 同上 |
 | `app/spike/ipad/page.tsx` | 真机四项测量记录完成后 |
 | `scripts/spike-api-contract.mjs` | M1 完成后（或保留为回归探针，由你定） |
 | `package.json` 的 `prototype:ipad` 脚本 | 同原型 |
+| `design/mockups/`（HTML + 12 PNG + 导出脚本） | M3-PWA 的页面定稿后 |
 
 删除前按 `design/ipad-prototype.md` 的「时序」一节操作：先把四个变体整体提交到一次性分支（它们是**一手资料** —— 值钱的是"另外三个长什么样"），再从主干删除。
 
@@ -486,15 +556,42 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 ## 工作区状态
 
-**M0 产物已提交**，M1-1/M1-3 的代码在同一分支上（见 `git log`）：
+**当前分支 `feat/ipad-pwa-pages`**（从 `docs/ipad-m0-plan` 的 `b98b070` 开出来的）。
+M0/M1/M3 的历史提交还在 `docs/ipad-m0-plan` 上；两个分支没有分叉冲突，但**新会话请先确认自己在哪个分支上**。
 
 ```
-f9b4867 docs: add AGENTS.md pointing at the fork's design docs
-32d29a6 docs(ipad): record the iPad client decisions and the M0 spike findings
-2babf3f feat(spike): verify server-side model selection, fix two probe lies   ← M1-2a
+e722404 fix(home): make every course action reachable without a cursor        ← PR-4
+e0b3588 feat(home): land on the composer or the library, first read decides   ← PR-3
+75535a2 feat(classroom): flip control and gesture on both sides of the glass  ← PR-2
+4d2f7f8 feat(classroom): portrait lesson gets a transport a finger can use    ← PR-1
+49a2634 docs(ipad): spec the iPad PWA pages, with a reviewable mockup
+b98b070 feat(classroom): lay the classroom out for a portrait iPad            ← M3-3
 ```
 
-分支 `docs/ipad-m0-plan`。`.env.local` **不入库**（gitignored，已确认）。所以 **M1-2a 的 `DEFAULT_MODEL` 只存在于本机**，任何新部署都必须重新设——这也是为什么它被标成**部署前置条件**。
+`.env.local` **不入库**（gitignored，已确认）。所以 **M1-2a 的 `DEFAULT_MODEL` 只存在于本机**，任何新部署都必须重新设——这也是为什么它被标成**部署前置条件**。
+
+### M3-PWA 改了什么（新增文件）
+
+| 文件 | 改动 |
+|---|---|
+| `components/classroom/ipad/transport-dock.tsx` | **新**：竖屏播放坞（字幕 + 只读进度条 + 40/44px 控件 + 讨论卡锚点） |
+| `lib/hooks/use-surface-gesture.ts` | **新**：竖轴翻面手势 + 三道闸（豁免区/单指非鼠标/主轴判定） |
+| `lib/classroom/entry-view.ts` | **新**：`resolveEntryView` —— `null`（读不到）≠ `[]`（没课） |
+| `app/page.tsx` | 入口/课堂库拆为两屏（`hidden` 切，不卸载）；3 栏网格；加号卡；错误态；安全区 |
+| `components/edit/PlaybackChromeRoot.tsx` | 竖屏不挂 `Roundtable`（改由 dock 托管讨论卡）；分段控件跨方向；手势接入 |
+| `components/whiteboard/index.tsx`、`components/scene-renderers/InteractiveIframeHost.tsx` | 各加一个 `data-gesture-exempt` |
+| `components/discovery/move-to-folder-menu.tsx` | 尺寸/位置跟其他两个卡内按钮对齐 |
+| `tests/setup-env.ts` | 新增 `ResizeObserver` 桩（同 `matchMedia` 的理由：jsdom 没有，而课程卡要量尺寸） |
+
+新增测试 31 个：`tests/classroom/entry-view.test.ts`(4)、`tests/classroom/entry-screens.test.ts`(8，**挂载真的 `app/page.tsx`**)、
+`tests/hooks/use-surface-gesture.test.ts`(10)、`ipad-shell-components.test.ts` 的 `TransportDock` 段(9)。
+还扩写了 `playback-chrome-root-element-reference-owner.test.ts` 的竖屏 describe（新增 4 个）。
+
+### 一个测试怎么写「不依赖 hover」
+
+jsdom **不做布局**，所以 `getBoundingClientRect` 永远是 0 —— 触摸目标尺寸没法真的量。
+现做法是钉住 utility 类名（`size-9`、`pointer-coarse:opacity-100`）并在注释里写明这是意图而非实测。
+若要真量，得用无头 Chromium（见 `design/mockups/export-screens.mjs` 的做法）。
 
 ### M1-1/M1-3 改了什么
 
@@ -529,8 +626,13 @@ f9b4867 docs: add AGENTS.md pointing at the fork's design docs
 | 全量（M1-5 后） | 59–66 failed / 10–14 个文件（两次跑） |
 | 上面那 14 个文件单独一组、**改动前** | 53 failed / 6 个文件 |
 | 同一组、**改动后** | 55 failed / 7 个文件 |
+| 相关套件一组（M3-PWA，`tests/classroom tests/components tests/i18n`） | **321 passed / 27 files，全绿** |
+| `tests/components tests/hooks tests/i18n`（M3-PWA） | 每次都有 2–3 条红，均为 `server-backed-tts` / `use-scene-generator-retry`，**单独跑全绿** |
 
 **结论**：这些文件一起跑就会挂（每个动辄 7–20s，`chat-storage` 一组 209s），**单个跑大多能过**——是这台机器的资源竞争，不是某个确定性 bug。集合里既有 M0 时代就红的（`chat-storage`、`quiz/runtime`、`workspace-rail-session-rename`、`classroom-generation-retry`、`asset-byte-store`…），也有随内存压力飘进飘出的。
+
+**M3-PWA 时的经验**：跑大杂烩前先把范围收窄。`tests/classroom tests/components tests/i18n` 这三组稳定全绿，可以当作回归门；
+一旦把 `tests/hooks` 拉进来就开始飘。**红的那两个文件先单独重跑一遍再下结论。**
 
 **本仓 CI 是否红未知** —— 如果 CI 是绿的，那就是纯本地环境问题；如果也是红的，这是一个独立的待办（不属 M1）。
 
