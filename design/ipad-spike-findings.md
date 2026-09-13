@@ -37,8 +37,9 @@ node scripts/spike-api-contract.mjs --generate
 | Q2b | 解析是否仍接受客户端传入的凭据？ | **✅ 服务端托管的已忽略**（不是缺口） | `provider-config.ts:603` `resolveSectionApiKey` |
 | Q2c | 服务端能否在**零客户端模型参数**下生成？ | **❌ 默认不能；补 `DEFAULT_MODEL` 后可以** | 两次实测对照 |
 | Q3 | 外部调用者是否有配额 / 限流信号？ | **❌ 完全没有** → **✅ M1-3 已实现**（日计数 + 403 + `RateLimit-*`） | 无任何 quota 响应头 → 实测 403 |
-| Q4 | 生成产物落在数据库还是本地磁盘？ | **❌ 本地磁盘**（且 DB 明明可用） | `data/` 目录 + 代码定位 |
+| Q4 | 生成产物落在数据库还是本地磁盘？ | **❌ 本地磁盘**（且 DB 明明可用）—— 仍是 **M1-4** 的活 | `data/` 目录 + 代码定位 |
 | Q5 | iPad 的 `persist()` / 挂起窗口 / TTS 延迟 | **待真机实测** | `/spike/ipad` |
+| — | usage 账本与配额计数器 | **✅ M1-5 已落库**（2026-09-13） | 真实 PG 16 + PGlite 测试 |
 
 ---
 
@@ -260,14 +261,13 @@ b. 决定是否允许 unmanaged/BYOK provider。若不允许，需加一条显�
 > **两条已知限制，均已写进代码注释而非隐式假设**：
 >
 > 1. **主题是 access code，所以是「每部署」而不是「每学生」**。理由：唯一不可伪造的是调用者用于认证的凭据；`anonymous_id` cookie 客户端可自造，用它当主题等于「被限制者自己控制配额」。所以 2026-09-13 的形态是：一个 30 人的班共享 10 次/日，跑班前必须调高 `GENERATION_DAILY_QUOTA`。按学生切分要等账号（M1-6，`subject` 已参数化）。
-> 2. **每进程一份计数**，N 个副本 = `N × limit`。与 fs job store 同类，随 M1-5 落库关闭。
+> 2. **每进程一份计数**，N 个副本 = `N × limit`。**仅限文件后端**；M1-5 的 `generation_quota_counter` 把准入变成一条原子语句后，库路径不存在这条限制。与 fs job store 同类的那个缺口仍在（属于 M1-4）。
 >
 > **另**：`QUOTA_EXHAUSTED` 是新增的 errorCode，没有复用已有的 `RATE_LIMITED`——后者现在是上游 429（“稍后重试”）的语义，混用会让客户端在重试无用时让用户重试。
 
 ---
 
 ## 5. Q4 — 生成产物在磁盘上，而数据库就在旁边闲着
-
 `data/` 目录实况：
 
 ```
@@ -295,7 +295,9 @@ database reachable?  YES                ← 5432 在监听
 
 对照物：`lib/server/agent-runtime/` 已经有一套**做对了**的实现——lease 代际、心跳、`maxConcurrent`、`maxAttempts`（启动日志：`runner f4a48adb:9766 started (scan=1000ms, heartbeat=2000ms, leaseTtl=10000ms, maxConcurrent=2, maxAttempts=5)`），全部 Postgres 支撑。**M1-4 是复用已有模式，不是从零设计。**
 
-→ **M1-4**：把 job 状态搬进 DB 表，用 agent-runtime 已验证的 lease 模型认领。
+→ **M1-4**：把 job 状态搬进 DB 表，用 agent-runtime 已验证的 lease 模型认领。**这是线路上最后一个已知硬缺口**，也是 M1 做完的判据之一。
+
+> **注**：M1-5 已经把「schema 常量 + `ensure*Schema` 随 `getServerPersistenceProvider` 安装」这套形状用了一遍（`lib/persistence/usage-records.ts`）。做 M1-4 时优先照它，而不是新发明一套。
 
 ---
 

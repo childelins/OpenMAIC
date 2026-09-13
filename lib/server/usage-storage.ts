@@ -1,9 +1,30 @@
 import { promises as fs } from 'fs';
 import path from 'path';
+import type { Queryable } from '@openmaic/storage/document/pg';
 import { createLogger } from '@/lib/logger';
 import { hasBillableTokens, type NormalizedUsage } from '@/lib/usage/normalize';
 
 const log = createLogger('UsageStorage');
+
+/**
+ * The database connection, when one is configured, loaded on demand.
+ *
+ * Every import below this line is dynamic, deliberately. `usage-storage` is
+ * reached from `lib/ai/llm.ts` on every LLM call (and loaded by any test that
+ * exercises one), and a static import of the persistence layer would drag the
+ * `pg` driver, the storage package, and the document validators into all of
+ * them — a cost paid by every consumer to serve the minority that has a
+ * database. `lib/ai/llm.ts` imports THIS module dynamically for the same kind of
+ * reason.
+ *
+ * Type-only imports stay static: `import type` is erased at compile time and
+ * loads nothing at runtime.
+ */
+async function optionalQueryable(explicit?: Queryable): Promise<Queryable | undefined> {
+  if (explicit) return explicit;
+  const { getOptionalServerQueryable } = await import('@/lib/persistence/server-provider');
+  return getOptionalServerQueryable();
+}
 
 /** Base directory for usage logs; lands in the openmaic-data volume in Docker. */
 function usageDir(baseDir?: string): string {
@@ -62,6 +83,11 @@ interface RecordOptions {
   baseDir?: string;
   /** Injected clock for deterministic tests. */
   now?: Date;
+  /**
+   * Explicit database connection. Omitted, the backend is chosen by
+   * `DATABASE_URL`; `baseDir` pins the file backend regardless.
+   */
+  queryable?: Queryable;
 }
 
 let counter = 0;
@@ -90,14 +116,19 @@ export async function recordUsage(
   input: UsageRecordInput,
   opts: RecordOptions = {},
 ): Promise<void> {
-  // A test run must never append to the app's real usage log. Any test that
+  // A test run must never write to the app's real usage log. Any test that
   // exercises callLLM / streamLLM reaches this through `recordUsageSafe` without
   // asking for it, and used to write rows into the live `data/usage/` file —
   // `minimax-auth-test`, `serialization-test` and friends were sitting in there
   // next to production traffic, corrupting any real usage analysis. Tests that
-  // mean to exercise storage pass an explicit `baseDir` (or mock this module),
-  // so both of those keep working.
-  if (!opts.baseDir && (process.env.VITEST || process.env.NODE_ENV === 'test')) return;
+  // mean to exercise storage pass an explicit `baseDir` or `queryable` (or mock
+  // this module), so all of those keep working.
+  //
+  // Both explicit destinations count: with a `queryable` the row goes to the
+  // connection the test handed over, which is as deliberate as naming a
+  // directory.
+  if (!opts.baseDir && !opts.queryable && (process.env.VITEST || process.env.NODE_ENV === 'test'))
+    return;
 
   try {
     const kind: UsageKind = input.kind ?? 'llm';
@@ -126,6 +157,17 @@ export async function recordUsage(
       ...(input.quantity != null ? { quantity: input.quantity } : {}),
       ...(input.unit ? { unit: input.unit } : {}),
     };
+
+    // Database when configured, monthly JSONL otherwise. `baseDir` forces the
+    // file backend (tests, and the explicit no-database mode).
+    if (!opts.baseDir) {
+      const queryable = await optionalQueryable(opts.queryable);
+      if (queryable) {
+        const { insertUsageRecord } = await import('@/lib/persistence/usage-records');
+        await insertUsageRecord(queryable, record);
+        return;
+      }
+    }
 
     const dir = usageDir(opts.baseDir);
     await fs.mkdir(dir, { recursive: true });
@@ -168,6 +210,37 @@ interface ReadOptions {
   baseDir?: string;
   /** Limit to specific YYYY-MM month files; defaults to all files in the dir. */
   months?: string[];
+  /** Explicit database connection; see RecordOptions.queryable. */
+  queryable?: Queryable;
+}
+
+/**
+ * Read all usage records.
+ *
+ * Backend is chosen by `DATABASE_URL` (see getOptionalServerQueryable): the
+ * database when one is configured, the monthly JSONL files otherwise. `opts.baseDir`
+ * pins the file backend explicitly, which is what the tests use and what an
+ * operator keeps as the no-database mode.
+ *
+ * NOTE for a deployment upgrading into the database backend: rows already in
+ * `data/usage/*.jsonl` are NOT migrated, so the first boot after this change
+ * reports an empty history. Backfilling is a deliberate separate step — see
+ * design/ipad-handoff.md.
+ */
+export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRecord[]> {
+  if (!opts.baseDir) {
+    const queryable = await optionalQueryable(opts.queryable);
+    if (queryable) {
+      const { readUsageRecordsFromDb } = await import('@/lib/persistence/usage-records');
+      const rows = await readUsageRecordsFromDb(queryable, { months: opts.months });
+      // The `kind`/`unit` unions are enforced by CHECK constraints in
+      // usage_records, and the file reader trusts its JSON the same way
+      // (`JSON.parse(...) as UsageRecord`) — validating twice in two places
+      // would only create two chances for them to disagree.
+      return rows as UsageRecord[];
+    }
+  }
+  return readUsageRecordsFromFiles(opts);
 }
 
 /**
@@ -175,7 +248,7 @@ interface ReadOptions {
  * absent. Malformed lines are skipped. Legacy rows without `kind` are treated as
  * 'llm'; any legacy cost fields are simply ignored.
  */
-export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRecord[]> {
+async function readUsageRecordsFromFiles(opts: ReadOptions = {}): Promise<UsageRecord[]> {
   const dir = usageDir(opts.baseDir);
   let files: string[];
   try {

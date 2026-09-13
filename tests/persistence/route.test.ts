@@ -19,6 +19,19 @@ describe('embedded persistence route', () => {
     vi.doMock('@/lib/persistence/owner-materials', () => ({
       ensureOwnerMaterialSchema: vi.fn().mockResolvedValue(undefined),
     }));
+    // Accounting tables are installed by the same bootstrap, so their schema
+    // installers and queries are stubbed too — this route does not record usage
+    // or spend quota, and the mocks keep it from reaching a database to find out.
+    vi.doMock('@/lib/persistence/usage-records', () => ({
+      ensureUsageRecordsSchema: vi.fn().mockResolvedValue(undefined),
+      insertUsageRecord: vi.fn().mockResolvedValue(undefined),
+      readUsageRecordsFromDb: vi.fn().mockResolvedValue([]),
+    }));
+    vi.doMock('@/lib/persistence/generation-quota-counter', () => ({
+      ensureGenerationQuotaSchema: vi.fn().mockResolvedValue(undefined),
+      admitGeneration: vi.fn().mockResolvedValue({ allowed: true, used: 1 }),
+      readQuotaUsage: vi.fn().mockResolvedValue(0),
+    }));
   });
 
   it('returns a clear 404 when DATABASE_URL is unset', async () => {

@@ -38,25 +38,45 @@
  *
  * ── Persistence, and its limit ──────────────────────────────────────────────
  *
- * Admissions append to `data/quota/<YYYY-MM-DD>.jsonl`, so the counter survives
- * a restart — an in-process counter would reset to zero on every deploy, which
- * is the M1-5 dependency the ADR notes ("otherwise the quota zeroes on
- * restart"). The file is deliberately the same shape as the usage ledger
- * (`data/usage/`), including its UTC day boundaries and malformed-line
- * tolerance.
+ * Two backends, chosen by `DATABASE_URL` (see getOptionalServerQueryable):
  *
- * KNOWN LIMIT: this is per-instance. Two replicas each keep their own file, so
- * a caller gets `limit × replicas`. That is the same class of gap the fs job
- * store has (M1-4) and it closes the same way — with the database, in M1-5.
- * It is recorded here rather than silently assumed.
+ * | configured | counter lives in | multi-replica                       |
+ * |------------|-----------------|------------------------------------|
+ * | yes        | Postgres        | correct — the admission is one atomic statement |
+ * | no         | `data/quota/<day>.jsonl` | per-instance: N replicas allow N × the limit |
+ *
+ * The file backend stays because this repository runs without `DATABASE_URL`, and
+ * a quota is not a good reason to start refusing to work. It is also the
+ * backend the file-backed tests exercise directly.
+ *
+ * There is no fallback in the other direction: with a database configured, a
+ * failing query is an error. Accounting half in Postgres and half on disk is
+ * harder to notice than a visible failure, and it is the outcome that would make
+ * the limit meaningless.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import type { Queryable } from '@openmaic/storage/document/pg';
+
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('GenerationQuota');
+
+/**
+ * The database connection, when one is configured, loaded on demand.
+ *
+ * Dynamic for the same reason as in lib/server/usage-storage.ts: this module is
+ * on the generation request path, and a static import of the persistence layer
+ * would pull the `pg` driver and the storage package into every consumer
+ * (including test processes) to serve the ones that have a database.
+ */
+async function optionalQueryable(explicit?: Queryable): Promise<Queryable | undefined> {
+  if (explicit) return explicit;
+  const { getOptionalServerQueryable } = await import('@/lib/persistence/server-provider');
+  return getOptionalServerQueryable();
+}
 
 /** live-demo.md: "10 generations per day, independent of web UI quota". */
 const DEFAULT_DAILY_LIMIT = 10;
@@ -82,7 +102,7 @@ export interface QuotaDecision {
 }
 
 interface QuotaOptions {
-  /** Base directory for the quota ledger; defaults to `data/quota`. */
+  /** Base directory for the quota ledger; defaults to `data/quota`. Forces the file backend. */
   baseDir?: string;
   /** Injected clock for deterministic tests. */
   now?: Date;
@@ -90,6 +110,11 @@ interface QuotaOptions {
   subject?: string;
   /** Override the limit. */
   limit?: number;
+  /**
+   * Explicit database connection, for callers that already hold one and for
+   * tests. Omitted, the backend is chosen by `DATABASE_URL`.
+   */
+  queryable?: Queryable;
 }
 
 function quotaDir(baseDir?: string): string {
@@ -222,6 +247,32 @@ export async function consumeGenerationQuota(options: QuotaOptions = {}): Promis
 
   if (configured === 0) {
     return { allowed: true, subject, limit: null, used: 0, remaining: null, resetsAt };
+  }
+
+  // `baseDir` pins the file backend, so a caller that asks for files gets files
+  // even on a database-configured deployment (tests rely on this).
+  const queryable = options.baseDir ? undefined : await optionalQueryable(options.queryable);
+
+  if (queryable) {
+    const { admitGeneration } = await import('@/lib/persistence/generation-quota-counter');
+    const admission = await admitGeneration(queryable, {
+      subject,
+      day: dayKey(now),
+      limit: configured,
+    });
+    if (!admission.allowed) {
+      log.warn(
+        `Daily quota exhausted for ${subject}: ${admission.used}/${configured} used (UTC day)`,
+      );
+    }
+    return {
+      allowed: admission.allowed,
+      subject,
+      limit: configured,
+      used: admission.used,
+      remaining: Math.max(0, configured - admission.used),
+      resetsAt,
+    };
   }
 
   const dir = quotaDir(options.baseDir);

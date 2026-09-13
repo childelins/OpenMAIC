@@ -11,10 +11,11 @@
 | 底座 | OpenMAIC fork（Next.js 16 + React 19 单体应用） |
 | 客户端形态 | **iPad = PWA 复用现有前端**；服务端 API 化是为了解耦与安全边界，**不是为了换客户端**（ADR D1） |
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
-| 已实测 | ~~服务端 API 有三个硬缺口~~ → **M1-1/M1-3 已实现**，只剩 M1-4（生成落本地磁盘） | 见 findings |
-| **下一步** | **M1-5**：usage/配额落库（表设计待定）。之后 **M1-4** 生成服务端化、**M1-6** 账号身份 |
-| 已完成 | **M1-2a ✅** 服务端选模型（`DEFAULT_MODEL`，零代码改动）；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
+| 已实测 | M1-1/M1-3/M1-5 已实现，只剩 M1-4（生成落本地磁盘）与 M1-6（账号身份） | 见 findings |
+| **下一步** | **M1-4**：生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）。**它现在是最后一个已知硬缺口**，也是 iPad 长任务体验的前提 |
+| 已完成 | **M1-2a ✅** 服务端选模型；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
 | 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
+| 已完成 | **M1-5 ✅** usage 账本与配额计数器落 Postgres（`DATABASE_URL` 有则用库，无则保留文件） |
 | git | 工作区见文末「工作区状态」。`.env.local` 不入库（gitignored） |
 
 ---
@@ -32,16 +33,73 @@
 
 ## 下一步动作
 
-### M1-5 · usage / 配额落库 ← 从这里开始
+### M1-4 · 生成服务端化 ← 从这里开始
 
-**为什么要做**：M1-3 的配额计数器现在落在 `data/quota/<date>.jsonl`（append-only，重启不清零）。两个已知限制都指向同一个修法：
+**为什么是它**：M1-1/M1-2/M1-3/M1-5 都做完了，线上一共只剩两个缺口，M1-4 是其中唯一的结构性那个（另一个是 M1-6 账号）。findings Q4 实测：
 
-1. **多副本各算各的** —— N 个副本允许 `N × limit`（代码里显式写了这条注释）
-2. **usage 账本仍是文件** —— `data/usage/*.jsonl`，无法按账号计费
+- **job 状态就是 `data/classroom-jobs/<id>.json` 这个文件本身**，不是任何数据库行的缓存；`classroom-job-runner.ts:11` 用**进程内 `Map`** 去重
+- 后果：容器重启进行中的 job 全丢；两个副本会把同一个 job 跑两遍；serverless 完全无法托管；学生换设备继续不可能
+- **但 Postgres 明明可达** —— 所以这是设计选择而不是依赖缺失，修它不会撞环境问题
 
-**表设计尚未决定**（这是 M1-5 的本体工作）。参考物：`lib/server/agent-runtime/` 与 `packages/@openmaic/storage/` 已有可用的模式——schema 以 `CREATE TABLE IF NOT EXISTS` 字符串常量随初始化器安装，没有独立的 migration 目录。
+**复用而不是新设计**：`lib/server/agent-runtime/` 已经有一套做对了的实现（lease 代际、心跳、`maxConcurrent`、`maxAttempts`），全部 Postgres 支撑。另外 M1-5 刚把 schema 安装点放在 `getServerPersistenceProvider`，`usage_records` / `generation_quota_counter` 就是可照抄的形状。
 
-**做完之后**：`generation-quota.ts` 的 `subject` 参数会换成账号 id（M1-6），多副本限制随之消失。
+**⚠️ 工期取决于一项还没做的真机测量**：切后台后心跳的最大间隔。
+
+- 秒级挂起 → M1-4 是**硬前置**，iPad 长任务必须靠服务端撑
+- 分钟级 → MVP 可以先靠浏览器撑住，**省约两周**
+
+这项测量只能你在真 iPad 上跑 `/spike/ipad`（见下方「待你完成」）。**在拿到数据前，M1-4 可以先当普通重构做**（它本身就把多副本与重启问题修了），但别为了“撑住 iPad 长任务”而过度设计。
+
+---
+
+### ✅ M1-5 · usage 账本与配额计数器落库（**已完成**，2026-09-13）
+
+两个新的 Postgres 后端 + 一处后端选择点：
+
+| 新增 | 作用 |
+|---|---|
+| `lib/persistence/usage-records.ts` | `usage_records` 表、schema 常量、插入/按月读取 |
+| `lib/persistence/generation-quota-counter.ts` | `generation_quota_counter` 表 + 原子准入 |
+| `lib/persistence/server-provider.ts` 的 `getOptionalServerQueryable()` | **唯一**决定“用库还是用文件”的地方 |
+
+**关键改进：配额准入变成一条语句**
+
+```sql
+INSERT INTO generation_quota_counter (subject, day, used) VALUES ($1,$2,1)
+ON CONFLICT (subject, day) DO UPDATE SET used = generation_quota_counter.used + 1
+WHERE generation_quota_counter.used < $3
+RETURNING used
+```
+
+冲突行已到上限时 `WHERE` 拒绝更新、**不返回行**、也不写入 —— 于是“被拒的请求不消耗配额”这个性质从“写入顺序刚好对”变成了数据库保证，**且 N 副本不再各算各的**。（文件后端仍保留 `N × limit` 这条限制，已在 `generation-quota.ts` 头部以表格形式写清楚哪些是库路径的性质、哪些是文件路径的。）
+
+**无库仍然能用**：`DATABASE_URL` 未设 → 两个模块都走原来的文件路径（jsonl）。反方向**不回落**：设了库但查询失败就是错误，不会静默改回文件——账一半在库一半在盘，比一个看得见的失败更难发现。
+
+**实测**（真实 Postgres 16 + 真实服务端，非 PGlite）：
+
+```
+启动后表自动出现：generation_quota_counter, usage_records（含 2 个索引）
+把 PG 里的计数预置到上限 10（data/quota/ 保持空）→ Bearer POST
+  → 403 QUOTA_EXHAUSTED + ratelimit-*/retry-after  ← 403 只可能来自库
+  → 用完后计数仍为 10（拒绝不写入）
+一次真实生成跑完后 → usage_records 0→3 行（model_string 均为 qwen:qwen3.7-plus）
+GET /api/usage → requests: 3（只数库里的）
+  而 data/usage/2026-09.jsonl 有 260 行，一行都没出现在响应里 → 读路径确实切到库了
+```
+
+> **迁移注意（会咬人）**：切到库以后，**`data/usage/*.jsonl` 的历史行不会出现在 `/api/usage` 里**，本机那份有 260 行。没有做回填——回填是一个单独的、慢决定（写个脚本把 jsonl 读进表即可）。若你要保留历史，这就是下一步的小任务；不要就删掉那些文件。
+>
+> 另：**设了 `DATABASE_URL` 但数据库连不上时，生成会 500**（fail loud，与 `resolve-model` 的取舍一致）。这是刻意的：换成“回落到文件”会让上限静默失效。
+
+### 新增测试（都用 **PGlite** 真跑，不依赖 `PG_CONTRACT_URL`）
+
+| 文件 | 用例 | 覆盖 |
+|---|---|---|
+| `tests/persistence/usage-records.pg.test.ts` | 10 | schema 幂等、CHECK 拦非法 kind、字段往返、重复 id 不报错、按月过滤不跨月 |
+| `tests/persistence/generation-quota-counter.pg.test.ts` | 9 | 上限、拒绝不写入、**10 个并发抢 5 个槽恰好放 5 个**、主题/日独立 |
+| `tests/server/accounting-dispatch.pg.test.ts` | 9 | 给了连接就写库且**不落文件**、`baseDir` 优先、无 `DATABASE_URL` 返回 `undefined` |
+
+> 为什么是 PGlite：本机 **`PG_CONTRACT_URL` 未设**，仓库里既有的 `*.pg.test.ts` 全部 `describe.skipIf` 静默跳过（“跳过”证明不了任何事）。PGlite 是根 devDependency，真 Postgres 语义、无库可跑。
 
 ---
 
@@ -90,7 +148,7 @@ Bearer POST → 403 QUOTA_EXHAUSTED
 
 若以后要改为拒绝，需在 `resolveModel` 里加一条显式拒绝（形如现有那条 bedrock 门禁，`resolve-model.ts:106`）。
 
-定了这条，剩下的 M1 顺序就单纯是执行：**M1-5 usage 落库 → M1-4 生成服务端化 → M1-6 账号身份**。注意 **M1-3 与 M1-1 已经同批做完了**（原始理由是「配额要按调用者计数 → 需要 Bearer → Bearer 不存在」，拆开做会得到「按 cookie 计数、非浏览器客户端全部 401」的半成品）。
+定了这条，剩下的 M1 顺序就单纯是执行：**M1-4 生成服务端化 → M1-6 账号身份**。**M1-1/M1-3/M1-5 已同批做完**（原始理由是「配额要按调用者计数 → 需要 Bearer → Bearer 不存在」，拆开做会得到「按 cookie 计数、非浏览器客户端全部 401」的半成品）。
 
 ---
 
@@ -309,36 +367,53 @@ f9b4867 docs: add AGENTS.md pointing at the fork's design docs
 | 文件 | 改动 |
 |---|---|
 | `proxy.ts` | Bearer 分支（摘要比较） |
-| `lib/server/generation-quota.ts` | **新**：每日配额（278 行，含决策注释） |
+| `lib/server/generation-quota.ts` | **新**：每日配额（双后端：库 / 文件） |
 | `app/api/generate-classroom/route.ts` | 建 job 前消费配额 + 403 + `RateLimit-*` |
 | `lib/server/api-response.ts` | 新增 `QUOTA_EXHAUSTED` |
 | `.env.example` | 新增 `GENERATION_DAILY_QUOTA`（CONTRIBUTING 要求同步） |
 | `tests/server/generation-quota.test.ts` 等 3 个 | **新**：40 个测试 |
 
-### 全量测试套件的已知红色（**与本次改动无关，先别追**）
+### M1-5 改了什么
 
-`pnpm test` 在本机**不是全绿的**。已做**基线对照**（`git stash -u` 去掉本次改动后重跑同样的文件）：
-
-```
-基线（无本次改动）: 54 failed / 174 passed（5 个文件）
-含本次改动:          52 failed / 176 passed（同 5 个文件）
-```
-
-失败集合相同，数量差 2 是抖动（这些用例普遍带 5s 超时且对时序敏感，而跑的时候我还在同时开 dev server）。**本次改动没有新增任何失败。**
-
-具体是这 5 个文件（共 52 条）：
-
-| 文件 | 失败 / 总数 |
+| 文件 | 改动 |
 |---|---|
-| `tests/runtime/chat-storage.test.ts` | 41 / 67 |
-| `tests/quiz/runtime.test.ts` | 4 / 27 |
-| `tests/workbench/workspace-rail-session-rename.test.ts` | 4 / 5 |
-| `tests/media/server-backed-media-orchestrator.test.ts` | 2 / 52 |
-| `tests/server/classroom-generation-retry.test.ts` | 1 / 8 |
+| `lib/persistence/usage-records.ts` | **新**：`usage_records` 表 + 插入 / 按月读取 |
+| `lib/persistence/generation-quota-counter.ts` | **新**：`generation_quota_counter` + 单语句原子准入 |
+| `lib/persistence/server-provider.ts` | 装两个新 schema；新增 `getOptionalServerQueryable()`（**唯一**的后端选择点） |
+| `lib/server/usage-storage.ts` | `recordUsage` / `readUsageRecords` 接双后端；测试守卫扩到“给了 queryable 也算明确指定” |
+| `lib/server/generation-quota.ts` | 接双后端；头部改成后端能力对照表 |
+| `tests/persistence/route.test.ts` | 补上两个新模块的 mock（bootstrap 现在会触及它们，不补就挂；这是**改对了**，已隔离验证） |
+| `tests/persistence/*.pg.test.ts`、`tests/server/accounting-dispatch.pg.test.ts` | **新**：28 个 PGlite 测试 |
 
-它们没有一个碰 proxy / 配额 / api-response / generate-classroom 路由。前两个的特征是「没有 Web Locks 时的跨标签页竞态」—— 无头 Chromium 里缺 API 的形状，倾向于支持「本地环境差异」而不是真 bug（**未确认**，本仓 CI 是否红未知）。
+### 全量测试套件的已知红色（**先别追，除非你要动它们**）
 
-另外，本次为验证 M1-1/M1-3 新写的 3 个测试文件（40 个用例）全绿。
+`pnpm test` 在本机**不是全绿的**，而且**同一个文件集合每次跑的结果不一样**：
+
+| 跑法 | 结果 |
+|---|---|
+| 全量（M1-5 前） | 63 failed / 11 个文件 |
+| 全量（M1-5 后） | 59–66 failed / 10–14 个文件（两次跑） |
+| 上面那 14 个文件单独一组、**改动前** | 53 failed / 6 个文件 |
+| 同一组、**改动后** | 55 failed / 7 个文件 |
+
+**结论**：这些文件一起跑就会挂（每个动辄 7–20s，`chat-storage` 一组 209s），**单个跑大多能过**——是这台机器的资源竞争，不是某个确定性 bug。集合里既有 M0 时代就红的（`chat-storage`、`quiz/runtime`、`workspace-rail-session-rename`、`classroom-generation-retry`、`asset-byte-store`…），也有随内存压力飘进飘出的。
+
+**本仓 CI 是否红未知** —— 如果 CI 是绿的，那就是纯本地环境问题；如果也是红的，这是一个独立的待办（不属 M1）。
+
+#### ⚠️ 一条值得记住的教训：不要静态 import 持久层
+
+M1-5 第一版在 `lib/server/usage-storage.ts` 里**静态** import 了 `lib/persistence/server-provider`。后果不是功能坏了，而是：
+
+```
+同一组 14 个文件：eager 静态 import → 13 个文件红 / 63 条
+                lazy 动态 import →  7 个文件红 / 55 条（≈ 基线 6 / 53）
+```
+
+`usage-storage` 被 `lib/ai/llm.ts` 在**每一次 LLM 调用**上触及，静态 import 把 `pg` 驱动 + storage 包 + 文档校验器拖进了每一个消费者（含所有测试进程）。现已全改为**函数内 `await import()`**（与 `llm.ts` 本来就懒加载 `usage-storage` 同一个理由）。**下次往这条路径上加东西时别退回静态 import。**
+
+#### 一个容易被踩到的守卫
+
+`tests/providers/provider-neutrality-guard.test.ts` 按**厂商 token 出现次数**给文件记账（`lib/persistence/server-provider.ts` 是 `['pg', 13]`）。在那些文件里多写一个含 `pg` 的 import 就会把它记成“新增厂商知识”而变红。M1-5 因此把 `getOptionalServerQueryable()` 的返回类型改成已有的 `ConnectableQueryable`（该 import 路径不含 token），而**不是**去改 allowlist。
 
 ### `data/` 下的产物（被 gitignore）
 
@@ -348,11 +423,18 @@ data/classrooms/KPJx89lgT9.json    ← M1-2a 复测的第一轮（被误判为�
 data/classrooms/yPLJNVIoHE.json    ← M1-2a 复测的最终产物（succeeded）
 data/classroom-jobs/F9D-ioK7JA.json (failed — 缺 DEFAULT_MODEL，正是 M1-2a 的证据，**保留**)
 data/classroom-jobs/*.json          (其余 succeeded)
-data/usage/2026-09.jsonl            (6 次 llm 调用，均 qwen:qwen3.7-plus)
-data/quota/<date>.jsonl             ← M1-3 的配额账本（验证后已清空；删它 = 手动词重置当日配额）
+data/usage/2026-09.jsonl            ← **260 行历史，M1-5 后不再被 /api/usage 读取**（见迁移注意）
+data/quota/                          ← M1-3 的文件后端目录；现在有库时不再写入，空着
 ```
 
 > `F9D-ioK7JA.json` 是缺口存在的**唯一**运行时证据 —— 修好后就再也复现不出来了，别清理。
+
+Postgres 里的账本（`DATABASE_URL` 指向的本机 openmaic 库）：
+
+```
+usage_records              3 行（M1-5 实测那次生成；旧 jsonl 的 260 行未回填）
+generation_quota_counter   0 行（实测后已清空，今天没被锁住）
+```
 
 ## 本机会话遗留
 
