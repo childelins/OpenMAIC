@@ -13,6 +13,7 @@
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
 | 已实测 | M1-1/M1-3/M1-5 已实现，只剩 M1-4（生成落本地磁盘）与 M1-6（账号身份） | 见 findings |
 | **下一步** | **M1-4**：生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）。**它现在是最后一个已知硬缺口**，也是 iPad 长任务体验的前提 |
+| **已开工** | **M3 iPad 页面实现**（原型 D 落地）。M3-1 可安装性底座已完成：`app/manifest.ts` + `public/icons/` + `viewport-fit=cover` + 两处 `h-screen`→`dvh`。计划、侦察结论与待定三条见下方「M3」一节 |
 | 已完成 | **M1-2a ✅** 服务端选模型；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
 | 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
 | 已完成 | **M1-5 ✅** usage 账本与配额计数器落 Postgres（`DATABASE_URL` 有则用库，无则保留文件） |
@@ -258,6 +259,99 @@ pnpm prototype:ipad         # iPad 课堂外壳原型，四个变体
 - 探针会在 <http://127.0.0.1:3000> 已就绪时自动读取 `.env.local` 的 access code（**只打印长度，从不打印值**）
 - 原型页面：`/prototype/ipad-classroom?variant=A|B|C|D`
 - 真机自检页：`/spike/ipad`（**待你在 iPad 上跑**）
+
+---
+
+## ✅ 已核实：iPadOS 26 起，A2HS 不再需要任何声明（2026-09-13）
+
+M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改了规则。原文（[WebKit Features in Safari 26.0][safari26]）：
+
+> Now, we are revising the behavior on iOS 26 and iPadOS 26. By default, every website added to the Home Screen opens as a web app. […] **there are now zero requirements for “installability” in Safari.**
+
+> It's similar to how Home Screen web apps on iOS and iPadOS never required Service Workers.
+
+由此得到四条可执行结论：
+
+| 结论 | 说明 |
+|---|---|
+| **不需要 `apple-mobile-web-app-capable`** | 该 legacy meta 只对 iOS < 26 有意义，而 manifest 的 `display: standalone` 自 iOS 11.4 起就被采纳 —— 两条路径都覆盖了，不必双写 |
+| **不需要 service worker 才能安装** | 与 findings 的「离线是缓存层不是数据源」一致；A2HS 的存储豁免与 SW 无关 |
+| **manifest 仍然值得有** | 「If you include a Web Application Manifest with your site, the benefits it provides will be part of the user's experience. If you define your icons in the manifest, they're used.」—— 图标与名称来自 manifest，而 iOS < 26 仍靠 `display` |
+| **真机待测项不变** | `navigator.storage.persist()` 在 A2HS 下的返回值仍只能在真 iPad 上测 |
+
+**M0 文档里「无 manifest」这一缺口已修**（`app/manifest.ts` + `public/icons/`）。ADR 中「无 manifest / 无 safe-area」的表述里，**manifest 一半已不成立**；safe-area 一半仍成立。
+
+[safari26]: https://webkit.org/blog/17333/webkit-features-in-safari-26-0/
+
+### 同时被审计推翻的一条 ADR 断言
+
+`adr-0001:173` 说「编辑器用 HTML5 DnD（触屏不触发，但**学生路径有按钮兜底**）」。**学生路径确实有兜底**（`components/classroom/` 与 `components/scene-renderers/` 里 `draggable|onDragStart|onDrop` 命中数为 0，学生会话没有任何拖拽依赖）。
+
+但**生成/编辑路径没有**：`components/generation/outlines-editor.tsx:541-570` 的场景重排是 `<button draggable>`，唯一的非拖拽途径是 `Ctrl/Cmd + ArrowUp/Down` —— 在 iPad 上不可达。`onMoveUp` / `onMoveDown` 已在 `:316-317,439-441` 定义，只是从未渲染成按钮。其余三处（时间轴 `ActionsBar.tsx:224`、测验 `QuestionCard.tsx:273`、成员 `AgentRosterPanel.tsx:410`）都有真按钮。
+
+**所以那条 ADR 断言对了一半**：学生路径成立，编辑器路径不成立。修它是在 one file 里接两个按钮，但不属 M3 页面外壳。
+
+---
+
+## M3 · iPad 页面实现 · 计划（进行中，2026-09-13）
+
+目标：把原型变体 D 折进真实页面，按生产标准重写（`design/ipad-prototype.md` 的「时序」）。
+
+### 已完成的底座（本会话）
+
+| 改动 | 文件 |
+|---|---|
+| Web app manifest（图标 192/512 + maskable、`display: standalone`、`theme_color`） | `app/manifest.ts`（新）、`public/icons/*`（新） |
+| `viewport-fit=cover` + light/dark `themeColor` + `appleWebApp` | `app/layout.tsx` |
+| `h-screen` → `h-[100dvh]`（两个学生会话入口） | `app/classroom/[id]/page.tsx`、`components/classroom/ClassroomSurface.tsx` |
+
+验证：`/manifest.webmanifest` 200、四份图标 200、head 里 viewport/theme-color/manifest 三件齐；`tsc` / `eslint` / `prettier` 净；`tests/classroom` + `tests/components` 197 通过。
+
+### 侦察结论：两处决定了计划形状的事实
+
+**1 · `PlaybackChromeRoot` 同时拥有布局与播放状态，且状态是私有的。**
+
+`components/edit/PlaybackChromeRoot.tsx` 既拥有三栏 flex 布局（`SceneSidebar` | `Header`+`CanvasArea`+`Roundtable` | `ChatArea`），也拥有 `engineMode`、`currentPlaybackActionIndex`、`handlePlayPause` / `handleNextScene` / `handlePreviousScene` —— **全是组件内 `useState`，没有任何 store 选择器**。导出的 ref 句柄只有 `teardown` / `acceptInteractivePick` / `cancelElementPick`。
+
+→ **所以 D 的常驻播放坞（带进度条）不能从外部接**。进度条数据（`currentPlaybackActionIndex` / `totalActions`）今天只传给了 `Roundtable`（`PlaybackChromeRoot.tsx:1831`），而全仓**没有任何进度条**。
+
+选定做法：**外壳作为新模块收 props，`PlaybackChromeRoot` 增加一个分支来渲染它** —— 而不是把状态抽到 store（那是对核心的重构，`AGENTS.md` 明确不要）。可照抄的既有形状是 `components/edit/EditShell/EditShell.tsx`：它已经是 `leftRail` / `bottomRail` / `commandTrailing` 的插槽式外壳。
+
+**2 · 白板的两态模型已经有一半了。**
+
+`lib/store/canvas.ts` 里 `whiteboardOpen` 是单一布尔，但旁边已经有一个 `whiteboardManualVisibilityRevision`：
+
+- **Pi agent 路径已按 revision 门控**（`use-chat-sessions.ts:532-534`：revision 不匹配就丢掉那条 open/close）
+- **手动切换是唯一递增 revision 的写者**（`setWhiteboardOpenManually`，`canvas.ts:378-382`）
+- **播放引擎路径完全没有门控**：`lib/action/engine.ts:452` / `:854` 直接 `setWhiteboardOpen(...)`
+
+→ 缺的不是「新的冲突解决器」，而是让**播放引擎也走推荐态**。这与 ADR D6 的「学生自主、老师翻只是推荐」正好对上，且 `wb_read` 问浏览器要的是**学生实际视图**（`native-whiteboard.ts:679`），语义已经分好了。
+
+### 三个阶段
+
+| 序 | 阶段 | 内容 | 为什么在这个位置 |
+|---|---|---|---|
+| **M3-1** | **可安装性底座** ✅ | 上表三行 | 已完。A2HS 是硬性产品要求（存储豁免），且真机自检页 `/spike/ipad` 要它 |
+| **M3-2** | **白板两态** | `lib/store/canvas.ts` 加推荐态；`lib/action/engine.ts` 改写入推荐而非视图；`[课件\|白板]` 分段控件 + 提示点 | 外壳的分段控件就是这两态的渲染面；先把状态做对，UI 才不是假的。ADR 说它「比 UI 措辞重要得多」 |
+| **M3-3** | **iPad 外壳** | 竖屏：舞台 + 底部标签栏 + 常驻播放坞；横屏：D 的双栏（舞台 + 21rem 侧栏，场景/成员/讨论堆叠） | 需要 M3-2 的状态、也需要 M3-1 的 safe-area |
+
+**范围提示**：横屏双栏实际上**已经存在** —— 今天的布局就是 `SceneSidebar(220px) | 主区 | ChatArea(340px)`。真正缺的是**竖屏**：768px 宽下 220+340 = 560px 的 chrome 只给舞台留 208px。所以 M3-3 的主要工作量是竖屏重排，不是重造横屏。
+
+### 落地时必须定下的三件事（ADR D6 要求，尚未定）
+
+| # | 问题 | 建议默认 |
+|---|---|---|
+| 1 | 学生的覆盖**是否跨场景保持**？ | **保持**（会话内）—— `whiteboardManualVisibilityRevision` 已经活过 `resetCanvasState`，每场景重置会让提示点反复骚扰学生 |
+| 2 | 「推荐」在 UI 上怎么表现？ | 分段控件 `[白板]` 一侧的**提示点**，不自动切换（ADR 原话建议） |
+| 3 | 学生没做选择时默认跟随推荐吗？ | **跟随推荐**（ADR 原话建议，也与今天行为一致） |
+
+**这三条未定之前 M3-2 不应动核心写入路径。**
+
+### 不在 M3 范围内（已单独记录）
+
+- **service worker / 离线缓存** —— 与可安装性解耦（见上方 Safari 26 一节），且「离线是缓存层不是数据源」需要单独设计
+- **iOS 音频被拦截后的恢复路径** —— 今天 `lib/playback/engine.ts:650-655` 静默退化为纯文字旁白；这是独立工作流（需要 UI 状态 + i18n）
+- **`outlines-editor.tsx` 的场景重排按钮** —— 见上方 ADR 断言更正
 
 ---
 

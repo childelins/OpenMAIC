@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { GeistSans } from 'geist/font/sans';
 import { GeistMono } from 'geist/font/mono';
 import './globals.css';
@@ -32,6 +32,31 @@ export const metadata: Metadata = {
   title: 'OpenMAIC',
   description:
     'The open-source AI interactive classroom. Upload a PDF to instantly generate an immersive, multi-agent learning experience.',
+  // Names the home-screen icon and asks iOS to launch it as a standalone app
+  // instead of a Safari tab. That distinction is what exempts this origin from
+  // ITP's seven-day storage eviction -- see `app/manifest.ts` for why the
+  // classroom needs it.
+  appleWebApp: {
+    capable: true,
+    title: 'OpenMAIC',
+    statusBarStyle: 'default',
+  },
+};
+
+/**
+ * `viewportFit: 'cover'` is the switch that makes `env(safe-area-inset-*)`
+ * resolve to anything other than zero. Without it the classroom's bottom chrome
+ * (playback dock, portrait tab bar) sits under the home indicator. Keep it
+ * paired with actual inset padding at the layout that owns that chrome.
+ */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
+  ],
 };
 
 export default function RootLayout({

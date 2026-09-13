@@ -396,7 +396,11 @@ export function ClassroomSurface({
                 // to content, and the classroom chrome (which layers with
                 // `absolute inset-0`) then has nothing to fill.
                 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-              : 'h-screen flex flex-col overflow-hidden'
+              : // `dvh`, not `h-screen`: on iOS the layout viewport includes
+                // the collapsible Safari toolbar, so `h-screen` overflows and
+                // pushes the bottom chrome -- playback dock, portrait tab bar,
+                // home-indicator gutter -- off the visible area.
+                'h-[100dvh] flex flex-col overflow-hidden'
           }
         >
           {loading || (variant === 'pane' && !error && loadedClassroomId !== classroomId) ? (

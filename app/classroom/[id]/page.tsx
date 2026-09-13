@@ -285,7 +285,11 @@ export default function ClassroomDetailPage() {
   return (
     <ThemeProvider>
       <MediaStageProvider value={classroomId}>
-        <div className="h-screen flex flex-col overflow-hidden">
+        {/* `dvh`, not `h-screen`: iOS's layout viewport includes the Safari
+            toolbar, so `h-screen` puts the classroom's bottom edge underneath
+            it. See `components/classroom/ClassroomSurface.tsx` for the hosted
+            counterpart. */}
+        <div className="h-[100dvh] flex flex-col overflow-hidden">
           {loading ? (
             <div className="flex-1 flex items-center justify-center bg-gray-50 dark:bg-gray-900">
               <div className="text-center text-muted-foreground">
