@@ -173,27 +173,11 @@ pnpm prototype:ipad         # iPad 课堂外壳原型，四个变体
 
 ## 已知的坑
 
-### 1. `.next/dev` 陈旧缓存会伪造 404
+全仓通用的两个坑（陈旧 Turbopack 缓存伪造 404、throwaway 产物不得提升为生产代码）已移到 [`AGENTS.md`](../AGENTS.md)—— 它们每轮都该被看到，不属于 iPad 工作专有。
 
-新增 `app/` 下的目录后，编译日志显示成功（`○ Compiling /…`）但返回 Next 内置 `404: This page could not be found`。
+下面是只在配置服务端 provider 时才会碰到的那个。
 
-**隔离手段（关键）**：拿一个**已知可用**的路由做对照。当时发现早先返回 200 的 `/spike/ipad` 也 404 了，而 `/` 正常 —— 于是确认不是新代码的问题，是全局路由清单陈旧。
-
-```bash
-rm -rf .next/dev && pnpm dev
-```
-
-**所有 404 排查都先做这个对照**，否则很容易去改一个根本没坏的页面。
-
-### 2. `pkill -f "next dev"` 会杀掉自己
-
-`pkill -f` 匹配完整命令行，而发起 pkill 的那个 shell 自己的命令行里就含字符串 `next dev`，于是自杀。
-
-```bash
-pkill -f "[n]ext dev"      # ✅ 方括号让模式不自匹配
-```
-
-### 3. `server-providers.yml` 不存在，但启动日志说 "Loaded (server-providers.yml)"
+### `server-providers.yml` 不存在，但启动日志说 "Loaded (server-providers.yml)"
 
 ```ts
 // lib/server/provider-config.ts:207
@@ -203,7 +187,7 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 `logConfig` 无论如何都把来源标成文件名。所以那句日志里的文件名**只是标签**，配置全部来自环境变量。
 
-**含义**：想用 YAML 配置服务端 provider，需在**仓库根目录**新建 `server-providers.yml`。目前没有这个文件。
+**含义**：想用 YAML 配置服务端 provider，需在**仓库根目录**新建 `server-providers.yml`。目前没有这个文件 —— 启动日志里报的「2 LLM」全部来自 `.env.local`。
 
 ---
 
@@ -236,17 +220,14 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 ## 不要做的事
 
-这些**已经刻意否决过**。别"顺手修"：
+这些**已经刻意否决过**。全仓通用那两条（`/docs` 用 `git add -f`、把原型当生产代码提升）见 [`AGENTS.md`](../AGENTS.md)；下面是 iPad 工作专有的：
 
 | 别做 | 原因 |
 |---|---|
-| **不要 `git add -f docs/`** | `/docs` 在 `.gitignore:76` 被**故意**忽略（归在 "generated data" 段）。文档已放在被跟踪的 `design/` |
-| **不要把原型当生产代码提升** | 原型代码是无测试、最小错误处理写的。D 落地要按生产标准重写。这是原型技能自己列的禁忌 |
 | **不要抽包做瘦客户端** | P2/P3 已否决。播放引擎（`lib/playback` + `lib/action`，约 2.5k LOC）与课堂渲染组件（`components/scene-renderers` 等，约 10k LOC）**没有发布为 npm 包**，自建瘦客户端需抽 20k–45k LOC |
 | **不要把离线当数据源** | 已修正为：离线是**服务端 API 响应的缓存层**，不是数据源 |
 | **不要以 Vercel 为默认部署目标** | 生成路径依赖 fs 与长任务（M1-4 之前无法托管） |
 | **不要给 `DEFAULT_MODEL` 加代码回落** | 注释说明了刻意的取舍：宁可真失败，不静默选供应商默认 |
-| **不要现在删原型** | 它是 M3 实现 D 的设计参照。删了实现者只能靠文档重建 UI |
 
 ---
 
