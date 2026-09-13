@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "التعلّم التوليدي في فصل تفاعلي متعدد الوكلاء",
-    "greetingWithName": "مرحبًا، {{name}}"
+    "greetingWithName": "مرحبًا، {{name}}",
+    "entryLoading": "جارٍ تحميل دروسك…"
   },
   "toolbar": {
     "pdfParser": "محلل PDF",
@@ -1012,7 +1013,12 @@
     "deleteFolderAndCourses_other": "حذف المجلد و {{count}} دورة",
     "notFound": "لم يتم العثور على الدورة",
     "notFoundDesc": "هذه الدورة غير موجودة أو تم حذفها.",
-    "backToHome": "العودة إلى الصفحة الرئيسية"
+    "backToHome": "العودة إلى الصفحة الرئيسية",
+    "newClassroom": "درس جديد",
+    "myClassrooms": "دروسي",
+    "libraryLoadFailed": "تعذّر تحميل الدروس",
+    "libraryLoadFailedHint": "دروسك ما زالت موجودة، لكن تعذّرت قراءتها هذه المرة. تحقّق من الاتصال وأعد المحاولة.",
+    "libraryRetry": "إعادة المحاولة"
   },
   "upload": {
     "pdfSizeLimit": "يدعم ملفات PDF حتى 50 ميغابايت",

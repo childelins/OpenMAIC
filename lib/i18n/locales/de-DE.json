@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Generatives Lernen im interaktiven Lernraum mit mehreren KI-Agenten",
-    "greetingWithName": "Hallo, {{name}}"
+    "greetingWithName": "Hallo, {{name}}",
+    "entryLoading": "Stunden werden geladen…"
   },
   "toolbar": {
     "pdfParser": "Parser",
@@ -1012,7 +1013,12 @@
     "deleteFolderConfirmRemove": "Dadurch werden der Ordner und seine Kurse einschließlich des Chatverlaufs gelöscht.",
     "notFound": "Kurs nicht gefunden",
     "notFoundDesc": "Dieser Kurs existiert nicht oder wurde gelöscht.",
-    "backToHome": "Zurück zur Startseite"
+    "backToHome": "Zurück zur Startseite",
+    "newClassroom": "Neue Stunde",
+    "myClassrooms": "Meine Stunden",
+    "libraryLoadFailed": "Stunden konnten nicht geladen werden",
+    "libraryLoadFailedHint": "Deine Stunden sind noch da — nur das Laden ist fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "libraryRetry": "Erneut versuchen"
   },
   "upload": {
     "pdfSizeLimit": "Unterstützt PDF-Dateien bis zu 50 MB",

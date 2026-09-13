@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Generative Learning in Multi-Agent Interactive Classroom",
-    "greetingWithName": "Hi, {{name}}"
+    "greetingWithName": "Hi, {{name}}",
+    "entryLoading": "Loading your lessons…"
   },
   "toolbar": {
     "pdfParser": "Parser",
@@ -1012,7 +1013,12 @@
     "deleteFolderConfirmRemove": "This removes the folder and its courses, including chat history.",
     "notFound": "Course not found",
     "notFoundDesc": "This course does not exist, or it has been deleted.",
-    "backToHome": "Back to home"
+    "backToHome": "Back to home",
+    "newClassroom": "New lesson",
+    "myClassrooms": "My lessons",
+    "libraryLoadFailed": "Couldn't load your lessons",
+    "libraryLoadFailedHint": "Your lessons are still there — this read just failed. Check your connection and try again.",
+    "libraryRetry": "Try again"
   },
   "upload": {
     "pdfSizeLimit": "Supports PDF files up to 50MB",

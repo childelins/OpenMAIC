@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "多智能體互動課室中的生成式學習",
-    "greetingWithName": "嗨，{{name}}"
+    "greetingWithName": "嗨，{{name}}",
+    "entryLoading": "正在載入你的課堂…"
   },
   "toolbar": {
     "pdfParser": "解析器",
@@ -997,7 +998,12 @@
     "deleteFolderAndCourses_other": "刪除資料夾和 {{count}} 門課程",
     "notFound": "找不到這門課程",
     "notFoundDesc": "課程不存在，或已被刪除。",
-    "backToHome": "返回首頁"
+    "backToHome": "返回首頁",
+    "newClassroom": "新增課堂",
+    "myClassrooms": "我的課堂",
+    "libraryLoadFailed": "課程列表載入失敗",
+    "libraryLoadFailedHint": "你的課堂還在，只是這次沒讀到。檢查網路後重試。",
+    "libraryRetry": "重試"
   },
   "upload": {
     "pdfSizeLimit": "支援最大50MB的PDF檔案",

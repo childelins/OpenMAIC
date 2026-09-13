@@ -5,7 +5,10 @@ import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowUp,
+  AlertTriangle,
   Check,
+  ChevronLeft,
+  Plus,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -88,6 +91,7 @@ import {
   shouldShowVocationalTestUi,
 } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
+import { resolveEntryView } from '@/lib/classroom/entry-view';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
 import { ProBadge } from '@/components/workbench/ProBadge';
 import { arrivedByProSwap, startProSwap } from '@/lib/workbench/pro-swap';
@@ -245,6 +249,23 @@ function HomePage() {
   // selection so the hero does not flip between full-screen and compact as the
   // two async reads land (avoids a visible layout shift on first paint).
   const [hydrated, setHydrated] = useState(false);
+  /**
+   * Which of the two first screens this visit shows.
+   *
+   * Decided once, by the first honest answer from `listStages()`: no courses
+   * ever generated means the student came here to make one, so the composer is
+   * the whole page; anything saved means they came back to a course, so the
+   * library is. Both live in this one component and are switched by `hidden`
+   * rather than unmounted — a half-typed prompt survives a trip to the library
+   * and back.
+   */
+  const [view, setView] = useState<'create' | 'library'>('create');
+  /**
+   * The course list could not be read. Deliberately not the same as "empty":
+   * `listStages()` failing must never render the first-run composer, because to
+   * a student with saved courses that reads as "all my lessons are gone".
+   */
+  const [libraryError, setLibraryError] = useState(false);
   const [currentFolderId, setCurrentFolderId] = useState<string | undefined>(undefined);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   // When set, the new-folder dialog is creating a folder AND moving this course
@@ -275,10 +296,11 @@ function HomePage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [themeOpen]);
 
-  const loadClassrooms = async () => {
+  const loadClassrooms = async (): Promise<StageListItem[] | null> => {
     try {
       const list = await listStages();
       setClassrooms(list);
+      setLibraryError(false);
       // Load first slide thumbnails
       if (list.length > 0) {
         const slides = await getFirstSlideByStages(list.map((c) => c.id));
@@ -286,17 +308,25 @@ function HomePage() {
       } else {
         replaceThumbnails({});
       }
+      return list;
     } catch (err) {
       log.error('Failed to load classrooms:', err);
       toast.error('Persistence is unavailable. Saved classrooms could not be loaded.');
+      // `null`, not `[]`: the caller decides the landing screen from this, and
+      // an unreadable list is not an empty one.
+      setLibraryError(true);
+      return null;
     }
   };
 
-  const loadFolders = async () => {
+  const loadFolders = async (): Promise<FolderRecord[]> => {
     try {
-      setFolders(await listFolders());
+      const list = await listFolders();
+      setFolders(list);
+      return list;
     } catch (err) {
       log.error('Failed to load folders:', err);
+      return [];
     }
   };
 
@@ -341,9 +371,12 @@ function HomePage() {
     useMediaGenerationStore.setState({ tasks: {} });
 
     // Read sessionStorage on the client only (avoids SSR hydration mismatch).
-    // Both reads resolve before flipping `hydrated`, so the hero layout does
-    // not thrash as each lands independently.
-    void Promise.all([loadClassrooms(), loadFolders()]).finally(() => setHydrated(true));
+    // Both reads resolve before flipping `hydrated`, so the first screen is
+    // chosen from a complete answer rather than from whichever read landed
+    // first.
+    void Promise.all([loadClassrooms(), loadFolders()])
+      .then(([list, folderList]) => setView(resolveEntryView(list, folderList.length)))
+      .finally(() => setHydrated(true));
 
     return () => {
       revokeThumbnailSlideMediaUrls(thumbnailsRef.current);
@@ -720,6 +753,21 @@ function HomePage() {
           className="hidden"
         />
       )}
+      {/* ═══ Back to the library ═══
+          Only when there is one to go back to: with zero courses the composer
+          IS the page, and a control pointing at an empty library is a dead end. */}
+      {hydrated && view === 'create' && (classrooms.length > 0 || folders.length > 0) && (
+        <button
+          type="button"
+          data-testid="back-to-library"
+          onClick={() => setView('library')}
+          className="fixed top-[max(1rem,env(safe-area-inset-top))] left-[max(1rem,env(safe-area-inset-left))] z-50 flex items-center gap-1.5 rounded-full border border-gray-100/50 bg-white/60 px-3 py-2 text-[13px] font-medium text-gray-600 shadow-sm backdrop-blur-md transition-colors hover:bg-white hover:text-gray-900 dark:border-gray-700/50 dark:bg-gray-800/60 dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <ChevronLeft className="size-4" />
+          {t('classroom.myClassrooms')}
+        </button>
+      )}
+
       {/* ═══ Top-right pill (unchanged) ═══ */}
       <div
         ref={toolbarRef}
@@ -823,12 +871,32 @@ function HomePage() {
         />
       </div>
 
+      {/* ═══ Entry splash ═══
+          Neutral on purpose. "Has this student made a course before?" is an
+          async question, so while it is open the page shows neither screen
+          rather than guessing and correcting — guessing wrong means the
+          composer flashes at someone who came back to a lesson. */}
+      {!hydrated && (
+        <div
+          data-testid="entry-splash"
+          className="relative z-20 flex flex-1 flex-col items-center justify-center gap-3"
+        >
+          <div className="size-7 animate-spin rounded-full border-2 border-border border-t-violet-500" />
+          <p className="text-[13px] text-muted-foreground/60">{t('home.entryLoading')}</p>
+        </div>
+      )}
+
       {/* ═══ Hero section: title + input (centered, wider) ═══ */}
       <motion.div
         initial={heroEnter({ opacity: 0, y: 20 })}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.6, ease: 'easeOut' }}
-        className={cn('relative z-20 w-full max-w-[800px] flex flex-col items-center mt-[10vh]')}
+        className={cn(
+          'relative z-20 w-full max-w-[800px] flex flex-col items-center mt-[10vh]',
+          // Hidden both when the library is the answer AND while the answer is
+          // still unknown — otherwise the composer would sit under the splash.
+          (view !== 'create' || !hydrated) && 'hidden',
+        )}
       >
         {/* ── Logo ── */}
         <div className="relative" data-pro-morph="lockup">
@@ -1028,10 +1096,12 @@ function HomePage() {
 
       {/* ═══ Recent classrooms — collapsible ═══ */}
       {/* The library action bar is always present after hydration: it carries
-          the New-folder / import / search actions, so a brand-new user with
-          zero courses and zero folders can still create the first folder or
-          import. One stable action surface across root, folder, and empty. */}
-      {hydrated && (
+          the New-folder / import / search actions, so a student inside a folder
+          (or with everything filtered out) can still act.
+
+          Gated on `hydrated` so it cannot render on the composer's frame, and
+          on the error state below so a failed read never shows an empty grid. */}
+      {hydrated && view === 'library' && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -1041,7 +1111,7 @@ function HomePage() {
           {/* Trigger — divider-line with centered text. Fixed height keeps the
               bar geometrically stable when the New-folder action or the folder
               path appears/disappears (entering vs leaving a folder). */}
-          <div className="group w-full flex items-center gap-4 h-9">
+          <div className={cn('group w-full flex items-center gap-4 h-9', libraryError && 'hidden')}>
             <div className="flex-1 h-px bg-border/40 group-hover:bg-border/70 transition-colors" />
             <div className="shrink-0 flex items-center gap-3 text-[13px] text-muted-foreground/60 select-none">
               <button
@@ -1197,7 +1267,7 @@ function HomePage() {
 
           {/* Expandable content */}
           <AnimatePresence>
-            {recentOpen && (
+            {recentOpen && !libraryError && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: 'auto', opacity: 1 }}
@@ -1260,7 +1330,7 @@ function HomePage() {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -8 }}
                         transition={{ duration: 0.2 }}
-                        className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8"
+                        className="grid grid-cols-2 md:grid-cols-3 gap-x-5 gap-y-8"
                       >
                         {/* Root + non-search: render folder tiles first. */}
                         {!isSearching &&
@@ -1322,6 +1392,35 @@ function HomePage() {
                             />
                           </motion.div>
                         ))}
+
+                        {/* The new-course tile — the last cell of the grid, and
+                            deliberately the same size as a course card so it
+                            reads as one more slot rather than a button beside
+                            the list. Not searchable, not sortable, never
+                            draggable, and only in the browse view: while
+                            searching, the grid answers one question. */}
+                        {!isSearching && (
+                          <motion.button
+                            type="button"
+                            data-testid="new-classroom-tile"
+                            initial={{ opacity: 0, y: 16 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              delay: visibleClassrooms.length * 0.04,
+                              duration: 0.35,
+                              ease: 'easeOut',
+                            }}
+                            onClick={() => setView('create')}
+                            className="group/new flex min-h-[8rem] cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-border/60 bg-white/40 text-muted-foreground transition-colors hover:border-violet-400 hover:bg-violet-50/60 hover:text-violet-600 active:bg-violet-50 dark:bg-slate-900/30 dark:hover:border-violet-500 dark:hover:bg-violet-950/30 dark:hover:text-violet-300"
+                          >
+                            <span className="flex size-11 items-center justify-center rounded-2xl border border-border bg-white transition-colors group-hover/new:border-violet-300 dark:bg-slate-900">
+                              <Plus className="size-5" />
+                            </span>
+                            <span className="text-[13px] font-semibold">
+                              {t('classroom.newClassroom')}
+                            </span>
+                          </motion.button>
+                        )}
                       </motion.div>
                     </AnimatePresence>
                   </div>
@@ -1329,6 +1428,33 @@ function HomePage() {
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* ── The read failed ──
+              A distinct screen from the empty library, because the two mean
+              opposite things. The button retries the same call. */}
+          {libraryError && (
+            <div
+              data-testid="library-error"
+              role="alert"
+              className="flex w-full flex-col items-center gap-3 pt-12 pb-6 text-center"
+            >
+              <div className="flex size-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400">
+                <AlertTriangle className="size-5" />
+              </div>
+              <h2 className="text-[15px] font-semibold">{t('classroom.libraryLoadFailed')}</h2>
+              <p className="max-w-sm text-[13px] leading-relaxed text-muted-foreground">
+                {t('classroom.libraryLoadFailedHint')}
+              </p>
+              <button
+                type="button"
+                data-testid="library-retry"
+                onClick={() => void loadClassrooms()}
+                className="mt-1 h-10 rounded-full bg-violet-600 px-5 text-[13px] font-semibold text-white transition-colors active:bg-violet-700"
+              >
+                {t('classroom.libraryRetry')}
+              </button>
+            </div>
+          )}
         </motion.div>
       )}
 

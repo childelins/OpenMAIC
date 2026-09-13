@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Generative Learning in Multi-Agent Interactive Classroom",
-    "greetingWithName": "Привет, {{name}}"
+    "greetingWithName": "Привет, {{name}}",
+    "entryLoading": "Загрузка уроков…"
   },
   "toolbar": {
     "pdfParser": "Парсер",
@@ -1012,7 +1013,12 @@
     "deleteFolderConfirmRemove": "Папка и её курсы (включая историю чата) будут удалены.",
     "notFound": "Курс не найден",
     "notFoundDesc": "Этот курс не существует или был удалён.",
-    "backToHome": "На главную"
+    "backToHome": "На главную",
+    "newClassroom": "Новый урок",
+    "myClassrooms": "Мои уроки",
+    "libraryLoadFailed": "Не удалось загрузить уроки",
+    "libraryLoadFailedHint": "Ваши уроки на месте — не удалось только чтение. Проверьте соединение и повторите.",
+    "libraryRetry": "Повторить"
   },
   "upload": {
     "pdfSizeLimit": "Поддержка PDF до 50 МБ",

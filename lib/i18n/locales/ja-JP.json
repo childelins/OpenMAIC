@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "マルチエージェント対話型教室で生成的に学ぶ",
-    "greetingWithName": "こんにちは、{{name}}さん"
+    "greetingWithName": "こんにちは、{{name}}さん",
+    "entryLoading": "授業を読み込んでいます…"
   },
   "toolbar": {
     "pdfParser": "パーサー",
@@ -1012,7 +1013,12 @@
     "deleteFolderAndCourses_other": "フォルダと {{count}} 件のコースを削除",
     "notFound": "コースが見つかりません",
     "notFoundDesc": "このコースは存在しないか、すでに削除されています。",
-    "backToHome": "ホームに戻る"
+    "backToHome": "ホームに戻る",
+    "newClassroom": "新しい授業",
+    "myClassrooms": "マイ授業",
+    "libraryLoadFailed": "授業一覧を読み込めませんでした",
+    "libraryLoadFailedHint": "授業は残っています。通信を確認してもう一度お試しください。",
+    "libraryRetry": "再試行"
   },
   "upload": {
     "pdfSizeLimit": "50MBまでのPDFファイルに対応しています",

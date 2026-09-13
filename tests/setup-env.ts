@@ -63,3 +63,21 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
 }
+
+/**
+ * jsdom does not implement `ResizeObserver` either, and the entry page's course
+ * cards measure their own thumbnail box with one. Same reasoning as
+ * `matchMedia` above: the API has to exist for the component to mount at all.
+ *
+ * This is a dead observer — it never reports a size, so anything that only
+ * becomes visible after a resize event stays unmeasured in jsdom. That is fine
+ * for what these tests assert (which screen is showing); a test that needs a
+ * real measurement should stub its own observer.
+ */
+if (typeof window !== 'undefined' && typeof window.ResizeObserver !== 'function') {
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof window.ResizeObserver;
+}

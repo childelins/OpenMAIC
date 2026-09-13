@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Generative Learning in Multi-Agent Interactive Classroom",
-    "greetingWithName": "嗨，{{name}}"
+    "greetingWithName": "嗨，{{name}}",
+    "entryLoading": "正在加载你的课堂…"
   },
   "toolbar": {
     "pdfParser": "解析器",
@@ -1012,7 +1013,12 @@
     "deleteFolderAndCourses_other": "删除文件夹和 {{count}} 门课程",
     "notFound": "找不到这门课程",
     "notFoundDesc": "课程不存在，或已被删除。",
-    "backToHome": "返回首页"
+    "backToHome": "返回首页",
+    "newClassroom": "新建课堂",
+    "myClassrooms": "我的课堂",
+    "libraryLoadFailed": "课程列表加载失败",
+    "libraryLoadFailedHint": "你的课堂还在，只是这次没读到。检查网络后重试。",
+    "libraryRetry": "重试"
   },
   "upload": {
     "pdfSizeLimit": "支持最大50MB的PDF文件",

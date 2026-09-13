@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Học tập sinh tạo trong lớp học tương tác đa tác nhân",
-    "greetingWithName": "Chào {{name}}"
+    "greetingWithName": "Chào {{name}}",
+    "entryLoading": "Đang tải bài học…"
   },
   "toolbar": {
     "pdfParser": "Bộ đọc PDF",
@@ -1012,7 +1013,12 @@
     "deleteFolderConfirmRemove": "Thao tác này xóa thư mục cùng các bài học bên trong, gồm cả lịch sử trò chuyện.",
     "notFound": "Không tìm thấy khóa học",
     "notFoundDesc": "Khóa học này không tồn tại hoặc đã bị xóa.",
-    "backToHome": "Về trang chủ"
+    "backToHome": "Về trang chủ",
+    "newClassroom": "Bài học mới",
+    "myClassrooms": "Bài học của tôi",
+    "libraryLoadFailed": "Không tải được danh sách bài học",
+    "libraryLoadFailedHint": "Bài học vẫn còn, chỉ là lần này không đọc được. Kiểm tra kết nối rồi thử lại.",
+    "libraryRetry": "Thử lại"
   },
   "upload": {
     "pdfSizeLimit": "Nhận tệp PDF tối đa 50MB",

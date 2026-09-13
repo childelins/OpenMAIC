@@ -11,7 +11,8 @@
   },
   "home": {
     "slogan": "Aprendizagem Generativa em Sala de Aula Interativa Multi-Agente",
-    "greetingWithName": "Olá, {{name}}"
+    "greetingWithName": "Olá, {{name}}",
+    "entryLoading": "Carregando suas aulas…"
   },
   "toolbar": {
     "pdfParser": "Analisador",
@@ -1012,7 +1013,12 @@
     "deleteFolderConfirmRemove": "Isto remove a pasta e seus cursos, incluindo o histórico de chat.",
     "notFound": "Curso não encontrado",
     "notFoundDesc": "Este curso não existe ou foi excluído.",
-    "backToHome": "Voltar ao início"
+    "backToHome": "Voltar ao início",
+    "newClassroom": "Nova aula",
+    "myClassrooms": "Minhas aulas",
+    "libraryLoadFailed": "Não foi possível carregar suas aulas",
+    "libraryLoadFailedHint": "Suas aulas continuam lá — só a leitura falhou. Verifique a conexão e tente de novo.",
+    "libraryRetry": "Tentar de novo"
   },
   "upload": {
     "pdfSizeLimit": "Suporta arquivos PDF de até 50 MB",
