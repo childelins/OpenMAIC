@@ -35,7 +35,7 @@
  * measurement that reports bad news is a measurement that worked.
  */
 
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 
 const ROOT = process.cwd();
@@ -345,20 +345,68 @@ async function checkServerHeldKeys() {
     .filter(([, info]) => info && info.disabled !== true)
     .map(([id]) => id);
 
+  // `enabled` is what the catalogue ADVERTISES, not what can serve a request.
+  // enabledProviderIds (lib/server/provider-config.ts:597) filters on `disabled`
+  // alone and never checks that a credential exists, so a provider with an entry
+  // and no key is listed as available and fails on first use. For an iPad client
+  // that reads as "selectable in the UI, errors when tapped", so the listing has
+  // to be cross-checked against real keys rather than trusted.
+  const serverEnv = serverProcessEnv(Number(new URL(options.base).port || 80));
+  const prefixes = llmEnvPrefixes();
+  const keyless = new Set(['ollama', 'lemonade']); // base-URL-only by design, no key expected
+  const keySource = (id) =>
+    keyless.has(id)
+      ? 'keyless'
+      : (prefixes?.[id] ?? []).map((prefix) => keySourceFor(prefix, serverEnv?.env)).find(Boolean);
+  const withoutKey = prefixes === undefined ? undefined : enabled.filter((id) => !keySource(id));
+  const usable =
+    withoutKey === undefined ? enabled : enabled.filter((id) => !withoutKey.includes(id));
+  const yamlPresent = existsSync(path.join(ROOT, 'server-providers.yml'));
+  // Say which environment the verdict came from: without this line a green check
+  // reads as a property of the deployment when it may only hold for the shell
+  // the probe happened to run in.
+  const envScope = serverEnv
+    ? `server process env (pid ${serverEnv.pid}) ∪ .env.local`
+    : "the PROBE's own environment ∪ .env.local — the server's env could not be read, so this is unverified";
+
   record(
     'providers',
     'Does the server hold usable provider credentials of its own?',
-    enabled.length > 0 ? 'yes' : 'no',
-    enabled.length > 0
-      ? `Server-configured LLM providers: ${enabled.join(', ')}. A client can therefore omit all ` +
-          'x-api-key / x-provider-type headers and still be served — which is the ONLY workable ' +
-          'posture for students.'
-      : 'No server-side provider credentials are configured, so every caller must supply its own ' +
-          'key. This is the BYOK posture, and it cannot ship to students.',
-    enabled.length > 0
+    usable.length > 0 ? 'yes' : 'no',
+    (usable.length > 0
+      ? `LLM providers with a credential present: ${usable.join(', ')}. A client can therefore omit ` +
+        'all x-api-key / x-provider-type headers and still be served — which is the ONLY workable ' +
+        'posture for students.'
+      : 'No server-side provider credential was found, so every caller must supply its own key. ' +
+        'This is the BYOK posture, and it cannot ship to students.') +
+      ' Presence is not validity: only a request proves a key works (see Q2c, which does send one).' +
+      ` [resolved against: ${envScope}]`,
+    usable.length > 0
       ? 'M1-2: make the server IGNORE client-supplied x-api-key / x-provider-type in production, ' +
           'so the fallback cannot be used to inject credentials.'
       : 'M1-2: configure server-held keys first.',
+  );
+
+  record(
+    'providers-keyed',
+    'Does the advertised provider list match the providers that can actually serve?',
+    withoutKey === undefined ? 'info' : withoutKey.length > 0 ? 'no' : 'yes',
+    withoutKey === undefined
+      ? 'Could not read LLM_ENV_MAP from lib/server/provider-config.ts, so the advertised list is ' +
+          'unverified. Treat the list above as a claim, not a measurement.'
+      : withoutKey.length > 0
+        ? `/api/server-providers advertises [${enabled.join(', ')}] but ` +
+          `[${withoutKey.join(', ')}] has no credential in ${envScope}` +
+          (yamlPresent
+            ? ' (server-providers.yml exists and was not parsed — verify it by hand before concluding).'
+            : ' (and server-providers.yml does not exist, so those two sources are the whole story).') +
+          ' enabledProviderIds filters on `disabled` only, so the listing OVER-REPORTS: anything ' +
+          'selecting a model from this list can offer a provider that cannot answer. This is a ' +
+          'capability-reporting bug, not a credential exposure.'
+        : `Advertised list [${enabled.join(', ')}] all have credentials in ${envScope}; the listing is ` +
+          'accurate. Note this is a property of THIS deployment — the mechanism that makes it accurate ' +
+          'is the credential, not any check in enabledProviderIds.',
+    withoutKey && withoutKey.length > 0 ? 'M1-2' : null,
   );
 
   const byokLeak = await fetchServerProviderLeak();
@@ -374,6 +422,111 @@ async function checkServerHeldKeys() {
       : 'Static read of resolve-model.ts did not confirm header sourcing; treat M1-2 as unverified.',
     'M1-2',
   );
+}
+
+/**
+ * Parse `LLM_ENV_MAP` out of lib/server/provider-config.ts.
+ *
+ * The naming convention (`QWEN_API_KEY` configures `qwen`) lives there, and
+ * duplicating the map here would let the two drift silently — a cross-check that
+ * disagrees with the server's own table is worse than no cross-check. Reading it
+ * from source keeps the two in lockstep; returning `undefined` on a parse miss
+ * makes "unverified" a reportable state instead of a silent pass.
+ *
+ * @returns {Record<string, string[]> | undefined} provider id → env-var prefixes
+ */
+function llmEnvPrefixes() {
+  const file = path.join(ROOT, 'lib/server/provider-config.ts');
+  if (!existsSync(file)) return undefined;
+  const block = /LLM_ENV_MAP[^=]*=\s*\{([\s\S]*?)\n\};/.exec(readFileSync(file, 'utf8'))?.[1];
+  if (!block) return undefined;
+  const byProvider = {};
+  for (const [, prefix, providerId] of block.matchAll(/^\s*([A-Z0-9_]+)\s*:\s*'([^']+)'/gm)) {
+    (byProvider[providerId] ??= []).push(prefix);
+  }
+  return Object.keys(byProvider).length > 0 ? byProvider : undefined;
+}
+
+/**
+ * Read the environment THE RUNNING SERVER was started with, best-effort.
+ *
+ * This is the only authoritative answer to "does the server hold a credential?",
+ * and the reason a file-only reading is wrong: @next/env loads `.env.local`
+ * WITHOUT overwriting variables already present in `process.env`, so an ambient
+ * export beats an empty `.env.local` entry. Reading `.env.local:29`
+ * (`ANTHROPIC_API_KEY=` — empty) and concluding "the server has no Anthropic
+ * key" inverts the truth when the operator's shell exports one, because the
+ * empty file entry never wins the conflict. Verify against the process, not the
+ * file.
+ *
+ * Linux only (/proc). Returns undefined elsewhere, and callers must report
+ * "unverified" rather than substituting their own environment for the server's —
+ * conflating the two is the exact mistake this function exists to prevent.
+ *
+ * @returns {{ pid: number, env: Record<string, string> } | undefined}
+ */
+function serverProcessEnv(port) {
+  try {
+    // /proc/net/tcp* lists listeners as state 0A; the inode identifies the
+    // socket, which then maps to the owning pid via /proc/<pid>/fd/*.
+    let inode;
+    for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
+      if (inode || !existsSync(table)) continue;
+      for (const line of readFileSync(table, 'utf8').split('\n').slice(1)) {
+        const f = line.trim().split(/\s+/);
+        if (f.length < 10 || f[3] !== '0A') continue;
+        if (parseInt(f[1].split(':')[1], 16) !== port) continue;
+        inode = f[9];
+        break;
+      }
+    }
+    if (!inode) return undefined;
+
+    const pid = readdirSync('/proc').find((entry) => {
+      if (!/^\d+$/.test(entry)) return false;
+      const fdDir = `/proc/${entry}/fd`;
+      let fds;
+      try {
+        fds = readdirSync(fdDir);
+      } catch {
+        return false; // another user's process, or gone
+      }
+      return fds.some((fd) => {
+        try {
+          return readlinkSync(`${fdDir}/${fd}`) === `socket:[${inode}]`;
+        } catch {
+          return false;
+        }
+      });
+    });
+    if (!pid) return undefined;
+
+    const env = {};
+    for (const entry of readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')) {
+      const separator = entry.indexOf('=');
+      if (separator > 0) env[entry.slice(0, separator)] = entry.slice(separator + 1);
+    }
+    return { pid: Number(pid), env };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Which source supplies this provider's key to the SERVER, if any?
+ *
+ * Effective key = server process env ∪ .env.local, with the process env winning
+ * (see serverProcessEnv). `serverEnv` is optional: without it the probe's own
+ * environment stands in as a weaker stand-in, and the caller must say so.
+ *
+ * @returns {'process-env' | '.env.local' | undefined}
+ */
+function keySourceFor(prefix, serverEnv) {
+  const name = `${prefix}_API_KEY`;
+  const fromProcess = (serverEnv ?? process.env)[name];
+  if (fromProcess) return 'process-env';
+  if (readEnvLocal(name)) return '.env.local';
+  return undefined;
 }
 
 /** Static corroboration for the runtime probe — cheap, and it pins the line number. */
@@ -527,7 +680,12 @@ async function runGenerationProbe() {
 
   // Poll to completion, bounded. The doc recommends ~60s cadence; the spike
   // wants an answer sooner, so it polls at the advertised interval.
-  const deadline = Date.now() + 8 * 60_000;
+  //
+  // 20 minutes, not 8: a measured two-scene run on this machine took 9m16s of
+  // wall clock (2 LLM calls per scene, thinking enabled). An 8-minute budget
+  // therefore expired mid-run and reported a job that went on to SUCCEED as
+  // `❌`. A probe that invents failures is worse than a slow one.
+  const deadline = Date.now() + 20 * 60_000;
   let last = { status: 'queued', step: 'queued' };
   let polls = 0;
   while (Date.now() < deadline) {
@@ -545,20 +703,44 @@ async function runGenerationProbe() {
   }
   process.stdout.write('\n');
 
+  // Distinguish "the job failed" from "I stopped watching", and say which one
+  // this is. Running out of poll budget is a fact about the PROBE, so it must
+  // not be reported as a finding about the server — the state is on disk either
+  // way, and re-reading it is how a timed-out run gets a real verdict.
   const succeeded = last.status === 'succeeded';
+  const stillRunning = !succeeded && last.status !== 'failed';
+  if (stillRunning && existsSync(recordFile)) {
+    try {
+      const onDisk = JSON.parse(readFileSync(recordFile, 'utf8'));
+      if (onDisk.status) last = { ...last, ...onDisk };
+    } catch {
+      // Unreadable mid-write; the terminal state is simply unknown.
+    }
+  }
+  const settled = last.status === 'succeeded' || last.status === 'failed';
+
   record(
     'generate-e2e',
     'Does a full generation complete with NO client-supplied credential?',
-    succeeded ? 'yes' : 'no',
-    succeeded
+    last.status === 'succeeded' ? 'yes' : settled ? 'no' : 'info',
+    last.status === 'succeeded'
       ? `Job succeeded after ${polls} polls; classroomId=${last.result?.classroomId}, url=${last.result?.url}. ` +
           'The caller sent only the access cookie — no x-api-key, no x-model. This is the posture a ' +
           'student client needs, and it already works.'
-      : `Job ended as ${last.status} after ${polls} polls: ${last.message ?? last.error ?? 'no detail'}`,
-    succeeded ? null : 'M1-2 / M1-4 — inspect the failure mode above.',
+      : settled
+        ? `Job ended as ${last.status} after ${polls} polls: ${last.message ?? last.error ?? 'no detail'}`
+        : `INCONCLUSIVE — poll budget (20 min) expired with the job still ${last.status} at ` +
+          `step=${last.step} progress=${last.progress ?? '-'}. This is a limitation of the probe, NOT a ` +
+          `verdict on the server: no failure is evidenced. Re-read data/classroom-jobs/${jobId}.json ` +
+          'for the terminal state (the fs store is the only copy — see M1-4).',
+    last.status === 'succeeded'
+      ? null
+      : settled
+        ? 'M1-2 / M1-4 — inspect the failure mode above.'
+        : null,
   );
 
-  if (succeeded && last.result?.classroomId) {
+  if (last.status === 'succeeded' && last.result?.classroomId) {
     const classroomFile = path.join(ROOT, 'data', 'classrooms', `${last.result.classroomId}.json`);
     record(
       'classroom-durability',

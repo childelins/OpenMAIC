@@ -2,6 +2,9 @@
 
 状态：**服务端部分已实测完成**（本机 dev server，2026-09-13）；**iPad 真机部分待你执行**。
 
+**M1-2a 已落地**（`DEFAULT_MODEL=qwen:qwen3.7-plus`，零代码改动）并已端到端复测通过 —— 见 §3 Q2c。
+下一项是 **M1-2b（BYOK 策略，是决策不是改码）**，然后 M1-3。
+
 形态决策：**P1** —— iPad 端是 PWA，共用服务端渲染的前端；服务端 API 化的目的是解耦与安全边界，不是更换客户端实现。
 
 ---
@@ -30,7 +33,7 @@ node scripts/spike-api-contract.mjs --generate
 | # | 问题 | 结论 | 依据 |
 |---|---|---|---|
 | Q1 | `Authorization: Bearer <access-code>` 是否被接受？ | **❌ 完全没有实现** | 三臂对照实测 |
-| Q2a | 服务端是否持有自己的 provider 凭据？ | **⚠️ 部分**：列出 2 个 LLM，但**只有 `qwen` 真的有 key** | `/api/server-providers` + key 存在性交叉校验 |
+| Q2a | 服务端是否持有自己的 provider 凭据？ | **✅ 是**：列出 2 个 LLM（`anthropic`、`qwen`），**两个都有凭据** | `/api/server-providers` + 服务端进程环境交叉校验 |
 | Q2b | 解析是否仍接受客户端传入的凭据？ | **✅ 服务端托管的已忽略**（不是缺口） | `provider-config.ts:603` `resolveSectionApiKey` |
 | Q2c | 服务端能否在**零客户端模型参数**下生成？ | **❌ 默认不能；补 `DEFAULT_MODEL` 后可以** | 两次实测对照 |
 | Q3 | 外部调用者是否有配额 / 限流信号？ | **❌ 完全没有** | 无任何 quota 响应头；无 403 分支 |
@@ -75,11 +78,11 @@ const cookie = request.cookies.get('openmaic_access');
 
 这一条很重要：它说明**客户端可以完全不发 `x-api-key` / `x-provider-type` 而仍被服务**。这正是学生端唯一可行的形态——你不能让初中生填 OpenAI key。
 
-### ⚠️ 但“两个都可用”是我早先的过度断言，已更正
+### ⚠️ 这里我先误判了一次，再修正回来 —— 两轮都错在同一个地方
 
-事后核实：`ANTHROPIC_API_KEY=`（`.env.local:29`）是**空的**，但 `/api/server-providers` 仍把 `anthropic` 列为可用。
+**第一轮（错）**：只看到 `/api/server-providers` 列出 `anthropic`、`qwen`，就写下「服务端持有可用凭据：anthropic、qwen」。
 
-原因：
+**第二轮（也是错的）**：发现 `ANTHROPIC_API_KEY=`（`.env.local:29`）是**空的**，而 listing 仍把 `anthropic` 列为可用，于是断定能力清单**虚报**——理由是：
 
 ```ts
 // lib/server/provider-config.ts:597
@@ -88,17 +91,31 @@ export function enabledProviderIds(listing) {
 }
 ```
 
-只过滤 `disabled`，**从不检查 key 是否存在**。所以能力清单会**虚报**。
+只过滤 `disabled`，**从不检查 key 是否存在**。这个机制描述本身没错，但**它没有在本机发生**。
 
-**准确说法**：2 个 LLM provider 被*列出*，但只有 `qwen` 有 key。
+**第三轮（实测，正确）**：直接读服务端进程的环境：
 
-**影响**：任何依赖 `/api/server-providers` 或 `/api/health` 的 `capabilities` 去选模型的地方，都可能选到没有 key 的 provider，直到发起请求才失败 —— 对 iPad 客户端意味着“UI 上能选，点了报错”。
+```
+/proc/47804/environ   (47804 = next-server，由 ss 定位)
+  ANTHROPIC_API_KEY: set (length 67)   ← 来自 shell 环境，不是 .env.local
+  QWEN_API_KEY:      UNSET             ← 来自 .env.local（Next 在进程内加载，不进 exec env）
+```
 
-**待办**：探针的 `checkServerHeldKeys` 应加一次 key 存在性交叉校验，而不是只数 `!disabled` 的条目。
+**根因**：`@next/env` 加载 `.env.local` 时**不覆盖** `process.env` 里已存在的变量。所以：
+
+- 生效的 key = **服务端进程环境 ∪ `.env.local`**，冲突时**进程环境赢**
+- `.env.local:29` 那个空值**永远不会赢**，因此「文件里是空的」推出「服务端没有这个 key」是**无效推理**
+- 本机 shell 导出了 `ANTHROPIC_API_KEY`，所以服务端**确实**持有 anthropic 凭据，listing 是**准确的**
+
+**准确说法**：2 个 LLM provider 被列出，**2 个都持有凭据**。`enabledProviderIds` 不检查 key 这件事是真的，它使「listing 准确」成为**该部署的偶然属性**（因为恰好配了凭据），而不是代码保证的性质。
+
+**教训（比结论更值钱）**：`.env.local` 不是凭据的权威来源，**进程环境才是**。任何「服务端有没有 X」的判断都必须打到一个真实进程上，否则会把「我的 shell 有什么」当成「服务端有什么」。
+
+**已修**：探针现在（Linux）通过 `/proc/net/tcp*` 监听表 + `/proc/<pid>/fd` 反查服务端 pid，读它的 `/proc/<pid>/environ`，并在输出里注明判定依据是哪个环境；拿不到时明确报 `unverified`，而不是拿探针自己的环境顶替。
 
 配置入口是环境变量（不是 YAML —— 根目录并没有 `server-providers.yml`，启动日志里的文件名只是标签，见「坑」一节）。
 
-→ **M1-2a**：补 `MODEL_ROUTES` / `DEFAULT_MODEL`，让服务端能自己选模型。
+→ **M1-2a ✅ 已补**：`DEFAULT_MODEL=qwen:qwen3.7-plus`（2026-09-13），服务端现在能自己选模型。
 
 > **⚠️ 此处曾有误述，已更正。** 本节早先写的是“生产模式下显式忽略客户端的 `x-api-key` / `x-provider-type`”。核对代码后确认**这件事已经做了**：
 >
@@ -167,6 +184,22 @@ if (!modelString) throw new Error('...or send a model via x-model.');
 产物落盘：`data/classrooms/-8ELN332vl.json`（26 KB， 场景 1 有 27 个元素 / 7 段旁白，场景 2 有 14 个 / 7 段）。
 
 **因此 Q2 的完整答案是：机制已具备，缺一项配置；补上后一个外部调用者仅凭 auth cookie 就能端到端生成一堂课。** 这也给了 iPad 原型一个真实数据源 —— `app/prototype/ipad-classroom/fixture.ts` 就是从这个产物里逐字抽取的。
+
+#### ✅ M1-2a 已修复并复测（2026-09-13，第二会话）
+
+`.env.local:429` 设为 `DEFAULT_MODEL=qwen:qwen3.7-plus`。**零代码改动**，`resolve-model.ts:60` 的「刻意不设代码回落」原样保留。
+
+复测证据（调用方只带 auth cookie，无 `x-model`、无 `x-api-key`）：
+
+```
+启动日志：无任何 [config] 告警（DEFAULT_MODEL/MODEL_ROUTES 通过 boot 校验）
+服务端日志：[Classroom] Using server-configured model: qwen:qwen3.7-plus
+job aRzWx72X7h: status=succeeded, scenesGenerated=2/2, progress=100
+result: classroomId=yPLJNVIoHE, scenesCount=2   → data/classrooms/yPLJNVIoHE.json (18 KB)
+账本 data/usage/2026-09.jsonl: 6 次 llm 调用，modelString 均为 qwen:qwen3.7-plus，全部成功
+```
+
+用时约 9 分 16 秒（2 场景 × 2 次调用，thinking 开启）—— 这个数字下面有用。
 
 **这条对照实验同时证明了缺口和修法**：
 
@@ -260,6 +293,30 @@ database reachable?  YES                ← 5432 在监听
 
 **官方文档与开源仓库存在系统性落差。** Bearer 认证、每日配额两项都是托管版特性却被写成通用契约。**任何基于"读文档"的集成方案都会在第一次真实调用时失败。** 建议：把文档中的能力标注为 `hosted-only`，或在开源版补齐。
 
+### 6.1 ⚠️ 探针自己也会说谎（两处已测出并修复）
+
+结论的可靠性上限是工具。这次工具本身被测出两个缺陷，都不是服务器的错，但都会写成"服务器有问题"的结论：
+
+**① 轮询预算比真实用时短 → 把成功报成 ❌**
+
+预算写死 8 分钟（`deadline = Date.now() + 8 * 60_000`），而实测一次 2 场景生成用时 **9 分 16 秒**。于是：
+
+```
+❌ [generate-e2e] Does a full generation complete with NO client-supplied credential?
+      Job ended as running after 95 polls: Generating scene 2/2
+      → M1 M1-2 / M1-4 — inspect the failure mode above.
+```
+
+而这个 job **随后真的成功了**（`data/classroom-jobs/aRzWx72X7h.json` → `status: succeeded`，`scenesCount: 2`）。
+
+**修法**：预算提到 20 分钟，并且区分「job 失败」与「我不看了」—— 超时不再报 ❌，而是报 `info` 并直说这是探针的局限、不是对服务器的判定；同时回读 `data/classroom-jobs/<id>.json`（状态本来就在盘上）。**一个会凭空制造失败的探针比一个慢的探针危险得多。**
+
+**② 拿探针自己的环境当服务端的环境 → 又一个错误结论**
+
+详见 §3 那段（`ANTHROPIC_API_KEY` 三易其说）。修法：Linux 上反查服务端 pid、读它的 `/proc/<pid>/environ`，拿不到就报 `unverified`，**不拿自己的环境顶替**。
+
+两条的共同形状值得记住：**探针的每一个输出都应该是"我观察到了什么"，而不是"我推断服务器怎样"。** 一旦两者混在一行输出里，读报告的人就无法分辨了。
+
 ---
 
 ## 7. iPad 真机待测（`/spike/ipad`）
@@ -281,7 +338,7 @@ database reachable?  YES                ← 5432 在监听
 
 | 序 | 项 | 为什么是这个顺序 |
 |---|---|---|
-| 1 | **M1-2 补服务端模型选择** | 安全与成本底线，必须最先。**含**：补 `DEFAULT_MODEL`/`MODEL_ROUTES`（否则客户端必败，这是唯一会让客户端失败的缺口）；BYOK 策略定为产品决策 |
+| 1 | **M1-2 补服务端模型选择** | 安全与成本底线，必须最先。**含**：补 `DEFAULT_MODEL`/`MODEL_ROUTES`（否则客户端必败，这是唯一会让客户端失败的缺口）；BYOK 策略定为产品决策。 **→ M1-2a ✅ 已完成（2026-09-13）；M1-2b 待决策** |
 | 2 | **M1-3 配额与限流** | 与 1 同批。这是"学生能自己一句话生成"的最大未设防开销口 |
 | 3 | **M1-1 Bearer 认证** | 配额要按调用者计数，而当前调用者身份只能来自 cookie，非浏览器客户端根本进不来 |
 | 4 | **M1-4 生成服务端化** | 复用 `lib/server/agent-runtime/` 的 lease 模型；iPad 长任务体验的前提，也解除 serverless 封锁 |
