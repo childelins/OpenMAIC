@@ -635,3 +635,27 @@ pnpm test tests/classroom tests/components      # M3-2/M3-3 的 197+ 用例不�
 - [`adr-0001-ipad-client-and-server-api.md`](./adr-0001-ipad-client-and-server-api.md) — D1–D7，尤其 D1（为什么是 PWA）与 D6/D7（白板归属）
 - [`ipad-handoff.md`](./ipad-handoff.md) — 里程碑状态、下一步、坑
 - [`../AGENTS.md`](../AGENTS.md) — fork 的接缝规则；`../CONTRIBUTING.md` — 分支/提交/CI
+
+---
+
+# Part E · 实现记录
+
+| PR | 内容 | 状态 |
+|---|---|---|
+| PR-1 | 播放坞 `TransportDock`（A-G3/G4/G5）+ 竖屏不再挂 `Roundtable`（QA-3=B） | ✅ |
+| PR-2 | 分段控件跨方向（QA-1）+ 竖轴手势 `useSurfaceGesture`（A-G1/G2） | ✅ |
+| PR-3 | 入口与课堂库拆分（Part B） | ⬜ |
+| PR-4 | 课堂库触屏可达性 | ⬜ |
+
+## 已落地时的三处判断（与原文不同或原文没写）
+
+1. **QA-3 的缓解措施原文是错的**，见上方 QA-3：不托管 `ProactiveCard` 会让引擎永久停住。已由 dock 托管，并有集成测试钉住。
+2. **QA-4 按「仅竖屏 + 仅触控」收敛**，比原文更窄。理由：横屏的 stage 窗格里有 `Roundtable` 可滚动的讨论列表，
+   纵向 pan 比一个「分段控件已经提供了的动作」更重要。所以 `touch-none` 与手势都只加在竖屏。
+3. **`sceneViewerHeight` 那个内联 `height` 是失效的。** canvas 盒同时有 `flex-1`（`flex-basis: 0%`），
+   在列向 flex 容器里 **basis 覆盖 height** —— 已用无头 Chromium 实测（600px 容器：80+40+288+192，零溢出）。
+   所以横屏加分段控件不会挤出布局。算式已补上分段控件的高度，注释写明了真正生效的是 flex。
+
+## 竖屏仍然缺的（B 的代价，未解决）
+
+音量/静音、播放倍速、自动播放、演示切换、课件元素拾取 —— 这五项在竖屏不可达，见 QA-3 末尾。

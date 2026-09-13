@@ -118,6 +118,10 @@ export function Whiteboard({ isOpen, onClose }: WhiteboardProps) {
               transition: { duration: 0.5, ease: [0.4, 0, 0.2, 1] },
             }}
             className="absolute inset-4 pointer-events-auto bg-white/95 dark:bg-gray-800/95 backdrop-blur-2xl rounded-3xl shadow-[0_32px_80px_-20px_rgba(0,0,0,0.25)] border-2 border-purple-200/60 dark:border-purple-700/60 flex flex-col overflow-hidden z-[120] ring-4 ring-purple-100/40 dark:ring-purple-800/40"
+            // `data-gesture-exempt`: drawing wins over the portrait flip gesture.
+            // Swiping down to get back to the slides is the segmented control's
+            // job — a student mid-stroke must not be flipped to another surface.
+            data-gesture-exempt
           >
             {/* Header */}
             <div className="h-14 px-6 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between shrink-0 bg-white/50 dark:bg-gray-800/50">

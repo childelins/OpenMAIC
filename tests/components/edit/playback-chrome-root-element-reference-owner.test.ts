@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
       }
     | undefined,
   handleUserInterrupt: vi.fn(),
+  setWhiteboardOpenManually: vi.fn(),
 }));
 
 const textElement = {
@@ -122,7 +123,7 @@ vi.mock('@/lib/store/canvas', () => ({
       // The whiteboard surface is two states, not one; the view is the student's
       // and the recommendation is the lesson's. Both are read here.
       whiteboardRecommendedOpen: () => false,
-      setWhiteboardOpenManually: () => vi.fn(),
+      setWhiteboardOpenManually: () => mocks.setWhiteboardOpenManually,
     },
     getState: () => ({ whiteboardOpen: false, whiteboardRecommendedOpen: false }),
   },
@@ -862,6 +863,7 @@ describe('PlaybackChromeRoot iPad portrait arrangement', () => {
     mocks.proactiveCardProps = undefined;
     mocks.skipDiscussionCalls = 0;
     mocks.confirmDiscussionCalls = 0;
+    mocks.setWhiteboardOpenManually.mockClear();
     mocks.engineMode = 'idle';
     stageState.scenes = [scene, secondScene];
     stageState.currentSceneId = scene.id;
@@ -949,8 +951,11 @@ describe('PlaybackChromeRoot iPad portrait arrangement', () => {
     await render();
 
     expect(container.querySelector('[data-testid="portrait-tab-bar"]')).toBeNull();
-    expect(container.querySelector('[data-testid="whiteboard-surface-switch"]')).toBeNull();
     expect(container.querySelector('[data-testid="agent-roster-pane"]')).toBeNull();
+    // The flip control is NOT portrait-only any more: landscape had no visible
+    // sign that the lesson could move to the board, only a 24px pencil inside
+    // Roundtable's toolbar.
+    expect(container.querySelector('[data-testid="whiteboard-surface-switch"]')).not.toBeNull();
 
     // Nothing is hidden, and the rails are columns again.
     expect(isHidden('stage')).toBe(false);
@@ -1005,6 +1010,62 @@ describe('PlaybackChromeRoot iPad portrait arrangement', () => {
     expect(container.querySelector('[data-testid="transport-dock"]')?.textContent).toContain(
       '01/04',
     );
+  });
+
+  it('flips the surface from the control, and refuses to latch on a no-op', async () => {
+    stubOrientation(false);
+    await render();
+
+    // Asked for the surface that is already showing: no write at all. A write
+    // would go through `setWhiteboardOpenManually`, which permanently unlatches
+    // the student from following the lesson.
+    click('surface-slide');
+    expect(mocks.setWhiteboardOpenManually).not.toHaveBeenCalled();
+
+    click('surface-board');
+    expect(mocks.setWhiteboardOpenManually).toHaveBeenCalledWith(true);
+  });
+
+  it('arms the flip gesture in portrait only, where nothing else scrolls', async () => {
+    stubOrientation(true);
+    await render();
+    expect(pane('stage')?.className).toContain('touch-none');
+
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    stubOrientation(false);
+    await render();
+    // Landscape keeps Roundtable's scrollable discussion list in this subtree.
+    expect(pane('stage')?.className).not.toContain('touch-none');
+  });
+
+  it('turns the page on an upward swipe over the stage', async () => {
+    stubOrientation(true);
+    await render();
+
+    const stage = pane('stage')!;
+    const press = (type: string, y: number) => {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: 300,
+        clientY: y,
+      });
+      Object.defineProperty(event, 'pointerType', { value: 'touch' });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      return event;
+    };
+
+    act(() => {
+      stage.dispatchEvent(press('pointerdown', 500));
+      stage.dispatchEvent(press('pointerup', 420));
+    });
+
+    expect(mocks.setWhiteboardOpenManually).toHaveBeenCalledWith(true);
   });
 
   it('keeps a triggered discussion answerable in portrait', async () => {

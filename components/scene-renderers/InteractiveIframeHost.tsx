@@ -366,7 +366,10 @@ function PooledIframe({
   };
 
   return (
-    <div style={wrapStyle}>
+    // `data-gesture-exempt`: the portrait flip gesture is recognised on the
+    // stage pane above this, and an interactive scene claims pan/zoom/draw for
+    // itself. A swipe that starts here is the scene's, not the shell's.
+    <div style={wrapStyle} data-gesture-exempt>
       <iframe
         ref={iframeRef}
         srcDoc={entry.srcDoc}

@@ -42,6 +42,7 @@ import type { AudioIndicatorState } from '@/components/roundtable/audio-indicato
 import type { Action, DiscussionAction, SpeechAction } from '@/lib/types/action';
 import { cn } from '@/lib/utils';
 import { useIsPortrait } from '@/lib/hooks/use-media-query';
+import { useSurfaceGesture } from '@/lib/hooks/use-surface-gesture';
 import { PortraitTabBar, type PortraitPane } from '@/components/classroom/ipad/portrait-tab-bar';
 import { AgentRosterPane } from '@/components/classroom/ipad/agent-roster-pane';
 import { TransportDock } from '@/components/classroom/ipad/transport-dock';
@@ -86,6 +87,16 @@ type DraftElementReference = {
 };
 
 type ElementReferenceSendSnapshot = Pick<DraftElementReference, 'reference' | 'selectionVersion'>;
+
+/**
+ * Rendered height of the `[slides | whiteboard]` row, for `sceneViewerHeight`.
+ *
+ * Only informational: the canvas box below is `flex-1` with `flex-basis: 0%`,
+ * which wins over an inline `height` in a column flex container, so the real
+ * sizing is done by flex. This keeps the constant honest rather than off by one
+ * control, which is how it read before.
+ */
+const SURFACE_SWITCH_HEIGHT = 44;
 
 /**
  * Imperative handle exposed via `ref` so the parent (`Stage`) can tear
@@ -263,6 +274,12 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const [portraitPane, setPortraitPane] = useState<PortraitPane>('stage');
     /** Anchors the proactive discussion card just above the portrait transport. */
     const portraitDockRef = useRef<HTMLDivElement>(null);
+
+    // The flip control is shown in both orientations. Landscape also has the
+    // pencil in Roundtable's toolbar, which is fine — that one reads as
+    // "minimise the board" once it is open, and both write the same store
+    // boolean, so they cannot disagree.
+    const showSurfaceSwitch = !isPresenting;
 
     // A view of the one whiteboard boolean, not a second copy of it, so the
     // segmented control and the toolbar's pencil button cannot disagree about
@@ -1503,10 +1520,33 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     );
 
     // whiteboard toggle
-    const handleWhiteboardToggle = () => {
+    const handleWhiteboardToggle = useCallback(() => {
       if (!whiteboardOpen) setElementPickActive(false);
       setWhiteboardOpenManually(!whiteboardOpen);
-    };
+    }, [whiteboardOpen, setElementPickActive, setWhiteboardOpenManually]);
+
+    /**
+     * Set the visible surface, whichever affordance asked for it.
+     *
+     * Both the segmented control and the vertical swipe go through here so they
+     * cannot drift — and so "asked for the surface already showing" stays a
+     * no-op rather than a flip that latches the student out of following the
+     * lesson (`setWhiteboardOpenManually` is one-way).
+     */
+    const setClassroomSurface = useCallback(
+      (next: ClassroomSurface) => {
+        if ((next === 'board') !== whiteboardOpen) handleWhiteboardToggle();
+      },
+      [whiteboardOpen, handleWhiteboardToggle],
+    );
+
+    // Portrait only: in landscape the pane below carries Roundtable's scrollable
+    // discussion list, whose vertical panning is more important than a flip the
+    // segmented control already offers.
+    const surfaceGesture = useSurfaceGesture({
+      enabled: portrait && !isPresenting,
+      onFlip: setClassroomSurface,
+    });
 
     const isPresentationShortcutTarget = useCallback((target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -1658,8 +1698,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     // when entering Pro mode.
     const sceneViewerHeight = (() => {
       const headerHeight = isPresenting || hideHeader ? 0 : 80;
-      const roundtableHeight = mode === 'playback' && !isPresenting ? 192 : 0;
-      return `calc(100% - ${headerHeight + roundtableHeight}px)`;
+      const roundtableHeight = mode === 'playback' && !isPresenting && !portrait ? 192 : 0;
+      const surfaceSwitchHeight = showSurfaceSwitch ? SURFACE_SWITCH_HEIGHT : 0;
+      return `calc(100% - ${headerHeight + roundtableHeight + surfaceSwitchHeight}px)`;
     })();
 
     return (
@@ -1693,8 +1734,16 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         {/* Main Content Area */}
         <div
           data-portrait-pane="stage"
+          onPointerDown={surfaceGesture.onPointerDown}
+          onPointerUp={surfaceGesture.onPointerUp}
+          onPointerCancel={surfaceGesture.onPointerCancel}
           className={cn(
             'flex-1 flex flex-col overflow-hidden min-w-0 relative',
+            // The flip needs the browser to stop claiming vertical pans as
+            // scrolls. Portrait only: landscape keeps Roundtable's scrollable
+            // discussion list in this subtree, and that scroll matters more
+            // than a gesture the segmented control already offers.
+            portrait && !isPresenting && 'touch-none',
             portrait && portraitPane !== 'stage' && 'hidden',
           )}
         >
@@ -1718,15 +1767,16 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             />
           )}
 
-          {/* The flip control, portrait only. Landscape already has the
-              whiteboard button in the transport, and a second control for the
-              same state would just be noise. */}
-          {portrait && (
+          {/* The flip control, both orientations.
+
+              Landscape also has the pencil in Roundtable's toolbar. That is not
+              a duplicate worth removing: once the board is open the pencil reads
+              as "minimise", and both write the same `whiteboardOpen`, so they
+              cannot contradict each other. */}
+          {showSurfaceSwitch && (
             <WhiteboardSurfaceSwitch
               surface={classroomSurface}
-              onSurface={(next) => {
-                if ((next === 'board') !== whiteboardOpen) handleWhiteboardToggle();
-              }}
+              onSurface={setClassroomSurface}
               recommendationPending={whiteboardRecommendedOpen && !whiteboardOpen}
               labels={{
                 slide: t('ipadClassroom.surface.slide'),
