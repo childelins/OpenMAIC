@@ -39,3 +39,27 @@ if (process.env.TEST_LOAD_LOCAL_ENV === '1') {
     // .env.local not found, skip
   }
 }
+
+/**
+ * jsdom does not implement `matchMedia`, and components legitimately ask it
+ * about orientation and width (the classroom re-arranges itself in portrait,
+ * the workbench collapses below 1024px). Without this, merely rendering one of
+ * those components throws instead of exercising the code, and every test that
+ * happens to mount one would carry its own stub.
+ *
+ * Answers "no match" by default. A test that cares about a specific query
+ * should stub its own answer rather than rely on this — the point here is that
+ * the API exists, not that it says anything in particular.
+ */
+if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}

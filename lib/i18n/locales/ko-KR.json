@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "수업",
+      "scenes": "슬라이드",
+      "agents": "멤버",
+      "talk": "토론"
+    },
+    "roster": {
+      "title": "멤버",
+      "teacher": "선생님",
+      "student": "동급생",
+      "you": "나"
+    },
+    "surface": {
+      "slide": "슬라이드",
+      "board": "화이트보드",
+      "group": "슬라이드와 화이트보드 전환"
+    }
   }
 }

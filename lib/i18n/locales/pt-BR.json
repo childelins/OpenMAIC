@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Aula",
+      "scenes": "Slides",
+      "agents": "Turma",
+      "talk": "Discussão"
+    },
+    "roster": {
+      "title": "Turma",
+      "teacher": "Professor",
+      "student": "Colega",
+      "you": "Você"
+    },
+    "surface": {
+      "slide": "Slides",
+      "board": "Quadro",
+      "group": "Alternar entre slides e quadro"
+    }
   }
 }

@@ -23,8 +23,13 @@ output, so a document written there is never committed.
 **A stale Turbopack cache answers Next's 404 for a route that compiles fine** —
 the log says `○ Compiling /your-route` while the response is
 `404: This page could not be found`. Request a route you know works: if that one
-404s too, the route manifest is stale rather than your code. The fix is
-`rm -rf .next/dev`.
+404s too, the route manifest is stale rather than your code.
+
+`rm -rf .next/dev` is the usual fix but it is **not always enough** — it was
+observed surviving a `.next/dev` wipe, with every dynamic route (`/classroom/[id]`,
+`/prototype/ipad-classroom`) returning 404 while `/` stayed 200. Wiping the whole
+`.next` and restarting fixed it. Start with `.next/dev`; if the 404s persist, take
+the whole directory rather than concluding your route is broken.
 
 **`app/prototype/`, `app/spike/`, `components/prototype/`, and
 `scripts/spike-api-contract.mjs` are throwaway.** Each says so in its own header,

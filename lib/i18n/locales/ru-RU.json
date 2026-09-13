@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Урок",
+      "scenes": "Слайды",
+      "agents": "Класс",
+      "talk": "Обсуждение"
+    },
+    "roster": {
+      "title": "Класс",
+      "teacher": "Учитель",
+      "student": "Одноклассник",
+      "you": "Вы"
+    },
+    "surface": {
+      "slide": "Слайды",
+      "board": "Доска",
+      "group": "Переключить слайды и доску"
+    }
   }
 }

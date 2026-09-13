@@ -13,7 +13,7 @@
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
 | 已实测 | M1-1/M1-3/M1-5 已实现，只剩 M1-4（生成落本地磁盘）与 M1-6（账号身份） | 见 findings |
 | **下一步** | **M1-4**：生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）。**它现在是最后一个已知硬缺口**，也是 iPad 长任务体验的前提 |
-| **已开工** | **M3 iPad 页面实现**（原型 D 落地）。M3-1 可安装性底座 ✅、**M3-2 白板两态 ✅**（学生自主，老师翻只是提示点），下一步 **M3-3 竖屏外壳**。计划与侦察结论见下方「M3」一节 |
+| **M3 已完成** | **M3-1 可安装性 ✅ · M3-2 白板两态 ✅ · M3-3 竖屏外壳 ✅**。计划、侦察结论与「本机无法在浏览器验证」这一未决项见下方「M3」一节 |
 | 已完成 | **M1-2a ✅** 服务端选模型；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
 | 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
 | 已完成 | **M1-5 ✅** usage 账本与配额计数器落 Postgres（`DATABASE_URL` 有则用库，无则保留文件） |
@@ -333,9 +333,9 @@ M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改
 |---|---|---|---|
 | **M3-1** | **可安装性底座** ✅ | 上表三行 | 已完。A2HS 是硬性产品要求（存储豁免），且真机自检页 `/spike/ipad` 要它 |
 | **M3-2** | **白板两态** ✅ | 见下方「M3-2 已落地」 | 已完。外壳的分段控件就是这两态的渲染面；先把状态做对，UI 才不是假的 |
-| **M3-3** | **iPad 外壳** | 竖屏：舞台 + 底部标签栏 + 常驻播放坞；横屏：D 的双栏（舞台 + 21rem 侧栏，场景/成员/讨论堆叠） | 需要 M3-2 的状态、也需要 M3-1 的 safe-area |
+| **M3-3** | **iPad 外壳** ✅ | 见下方「M3-3 · iPad 竖屏外壳」 | 已完。竖屏：舞台 + 标签栏 + 可翻转的课件/白板 |
 
-**范围提示**：横屏双栏实际上**已经存在** —— 今天的布局就是 `SceneSidebar(220px) | 主区 | ChatArea(340px)`。真正缺的是**竖屏**：768px 宽下 220+340 = 560px 的 chrome 只给舞台留 208px。所以 M3-3 的主要工作量是竖屏重排，不是重造横屏。
+**范围提示**：横屏双栏实际上**已经存在** —— 今天的布局就是 `SceneSidebar(220px) | 主区 | ChatArea(340px)`。真正缺的是**竖屏**：768px 宽下 220+340 = 560px 的 chrome 只给舞台留 208px。所以 M3-3 只做了竖屏重排，横屏未动。
 
 ### ✅ M3-2 · 白板两态（已完成，2026-09-13）
 
@@ -358,6 +358,34 @@ M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改
 新增测试 17 个（全绿）：`tests/store/canvas-whiteboard-visibility.test.ts`(7)、`tests/action/whiteboard-recommendation.test.ts`(5)、`tests/components/canvas/canvas-toolbar-whiteboard-hint.test.ts`(5)，并扩写了 `tests/lib/chat/use-chat-sessions.test.ts` 的 agent 路径。两个 mock 因 `setWhiteboardOpen` 消失而需补桩（`engine-latex-fallback`、`playback-chrome-root-element-reference-owner`）—— 属于「改对了」的更新。
 
 **提示点暂时挂在既有工具栏按钮上**（`components/canvas/canvas-toolbar.tsx`），因为它与那枚「白板有内容但你不在看」的内容点**争同一个位置**，必须一起决定优先级：推荐点优先（它是两个里可点击的那个）。M3-3 的分段控件会接管它，状态不用再改。
+
+### ✅ M3-3 · iPad 竖屏外壳（已完成，2026-09-13）
+
+新增模块 `components/classroom/ipad/`（三个）：`portrait-tab-bar.tsx`、`agent-roster-pane.tsx`、`whiteboard-surface-switch.tsx`；新增 `lib/hooks/use-media-query.ts`；`SceneSidebar` 与 `ChatArea` 各加一个 `variant: 'column' | 'pane'`。
+
+**一个偏离交接文档的设计决定（重要）**：本文档原先建议「外壳作为新模块收 props，`PlaybackChromeRoot` 增加一个分支来渲染它」。**没有那样做**，因为那会把三列在两个树位置之间搬迁，而 React 会在**每次旋转时卸载并重挂**整棵子树 —— `ChatArea` 自己拥有 chat session 与流式缓冲区，**旋转 iPad 会把正在讲的课打断**。
+
+改为：三列**留在原树位置不动**，竖屏只是加在它们上面的 CSS —— 外层变 `flex-col`、标签栏加入、按 pane 隐藏（`hidden`，**永不卸载**）。于是旋转不重挂任何东西。代价是 `PlaybackChromeRoot` 多了几处 `portrait &&` 条件，收益是旋转不断课。
+
+**为什么「永不卸载」是硬约束而不是优化**：`ChatAreaRef` 是 `startLecture` / `startDiscussion` / 缓冲区 pause·resume 的唯一入口，**ref 为 null 时这些调用全部静默失效**。同一条理由 `WorkspaceShell` 已经用过（`display:none` 而非卸载）。
+
+**成员面板是新写的，不是复用**：全仓唯一的名单是 `AgentRosterPanel`，而它按构造就是编辑器（contentEditable 姓名、persona textarea、排序、增删），且数据来自 `stage.generatedAgentConfigs` 而非播放选角。`Roundtable` 的头像行是最接近的渲染，但它是页脚里的横向 hover 卡片条，不是列表。
+
+**`[课件|白板]` 分段控件不是第二份状态**：它就是 `whiteboardOpen` 的一个视图，所以它与工具栏那枚铅笔按钮**不可能不一致**。M3-2 的提示点在这里落在 `白板` 一侧（工具栏那枚仍在，横屏时它是唯一入口）。
+
+**新增测试 20 个**：`tests/components/classroom/ipad-shell-components.test.ts`(11)、`tests/hooks/use-media-query.test.ts`(5)，以及扩写 `playback-chrome-root-element-reference-owner.test.ts` 的 4 个竖屏/横屏排列用例（复用该文件已有的全部 mock，而不是另抄 250 行）。
+
+`tests/setup-env.ts` 增加了一个 `matchMedia` polyfill：jsdom 不实现它，而组件合法地会问方向与宽度，缺了它**只是渲染就会抛异常**。
+
+#### ⚠️ 本机无法在浏览器里验证版式（已确认是既有问题，不是本次改动引入）
+
+`/classroom/<id>` 在浏览器里**永远停在 “Loading classroom...”**，且**不发任何 `/api/` 请求**、**无任何 console 错误**。用 `git stash` 回到 `b775f8b` 复现完全相同 —— **基线也挂**。
+
+连带结论：**本仓 e2e 在本机完全跑不了** —— `chromium_headless_shell` 未安装（`~/.cache/ms-playwright` 只有 `chromium-1208` 与 `ffmpeg-1011`），而且即使装上浏览器，课堂页面本身也加载不出来。
+
+因此 M3-3 的验证落在 jsdom 上：排列逻辑（`data-portrait-pane` 的 hidden 切换、`variant` 传参、旋转、标签栏）全部有测试钉住，**但真机/真浏览器的视觉效果未经验证**。这是 M3 目前最大的未知。
+
+（跑 e2e 时另需注意：本机残留的 dev server 会让 Playwright 自己的 `webServer` 起不来，报 "Another next dev server is already running"；先 `pkill -f next-server`。另外本机 shell 的 `http_proxy` 会拦 curl 到局域网 IP，用 `curl --noproxy '*'`。）
 
 ### 不在 M3 范围内（已单独记录）
 

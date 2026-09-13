@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "الدرس",
+      "scenes": "الشرائح",
+      "agents": "الصف",
+      "talk": "النقاش"
+    },
+    "roster": {
+      "title": "الأعضاء",
+      "teacher": "المعلم",
+      "student": "زميل",
+      "you": "أنت"
+    },
+    "surface": {
+      "slide": "الشرائح",
+      "board": "السبورة",
+      "group": "التبديل بين الشرائح والسبورة"
+    }
   }
 }

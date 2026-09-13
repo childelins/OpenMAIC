@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Lektion",
+      "scenes": "Folien",
+      "agents": "Klasse",
+      "talk": "Diskussion"
+    },
+    "roster": {
+      "title": "Klasse",
+      "teacher": "Lehrkraft",
+      "student": "Mitschüler:in",
+      "you": "Du"
+    },
+    "surface": {
+      "slide": "Folien",
+      "board": "Whiteboard",
+      "group": "Zwischen Folien und Whiteboard wechseln"
+    }
   }
 }

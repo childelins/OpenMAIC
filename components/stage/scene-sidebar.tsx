@@ -28,6 +28,14 @@ interface SceneSidebarProps {
   readonly onSceneSelect?: (sceneId: string) => void;
   readonly onRetryOutline?: (outlineId: string) => Promise<void>;
   readonly isCourseComplete?: boolean;
+  /**
+   * `column` is the desktop left rail: a fixed width you can drag, with a seam
+   * down its right edge. `pane` fills whatever box it is given, which is how the
+   * iPad portrait shell shows the scene list as a full-width tab — there is no
+   * right edge to drag there, and a drag handle that resized nothing would be a
+   * lie.
+   */
+  readonly variant?: 'column' | 'pane';
 }
 
 const DEFAULT_WIDTH = 220;
@@ -40,6 +48,7 @@ export function SceneSidebar({
   onSceneSelect,
   onRetryOutline,
   isCourseComplete,
+  variant = 'column',
 }: SceneSidebarProps) {
   const { t } = useI18n();
   const router = useRouter();
@@ -104,17 +113,27 @@ export function SceneSidebar({
   };
 
   const displayWidth = collapsed ? 0 : sidebarWidth;
+  const isPane = variant === 'pane';
 
   return (
     <div
-      style={{
-        width: displayWidth,
-        transition: isDraggingRef.current ? 'none' : 'width 0.3s ease',
-      }}
-      className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-r border-gray-100 dark:border-gray-800 shadow-[2px_0_24px_rgba(0,0,0,0.02)] flex flex-col shrink-0 z-20 relative overflow-visible"
+      style={
+        isPane
+          ? undefined
+          : {
+              width: displayWidth,
+              transition: isDraggingRef.current ? 'none' : 'width 0.3s ease',
+            }
+      }
+      className={cn(
+        'bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl flex flex-col z-20 relative overflow-visible',
+        isPane
+          ? 'h-full w-full'
+          : 'border-r border-gray-100 dark:border-gray-800 shadow-[2px_0_24px_rgba(0,0,0,0.02)] shrink-0',
+      )}
     >
-      {/* Drag handle */}
-      {!collapsed && (
+      {/* Drag handle — column mode only; a pane has no right edge to drag. */}
+      {!collapsed && !isPane && (
         <div
           onMouseDown={handleDragStart}
           className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group hover:bg-purple-400/30 dark:hover:bg-purple-600/30 active:bg-purple-500/40 dark:active:bg-purple-500/40 transition-colors"
@@ -123,7 +142,12 @@ export function SceneSidebar({
         </div>
       )}
 
-      <div className={cn('flex flex-col w-full h-full overflow-hidden', collapsed && 'hidden')}>
+      <div
+        className={cn(
+          'flex flex-col w-full h-full overflow-hidden',
+          collapsed && !isPane && 'hidden',
+        )}
+      >
         {/* Logo Header */}
         <div className="h-10 flex items-center justify-between shrink-0 relative mt-3 mb-1 px-3">
           <button
@@ -135,7 +159,12 @@ export function SceneSidebar({
           </button>
           <button
             onClick={() => onCollapseChange(true)}
-            className="w-7 h-7 shrink-0 rounded-lg flex items-center justify-center bg-gray-100/80 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 ring-1 ring-black/[0.04] dark:ring-white/[0.06] hover:bg-gray-200/90 dark:hover:bg-gray-700/90 hover:text-gray-700 dark:hover:text-gray-200 active:scale-90 transition-all duration-200"
+            // No collapse affordance in pane mode: the pane is the whole tab, so
+            // collapsing it would leave an empty tab with no way back.
+            className={cn(
+              'w-7 h-7 shrink-0 rounded-lg flex items-center justify-center bg-gray-100/80 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 ring-1 ring-black/[0.04] dark:ring-white/[0.06] hover:bg-gray-200/90 dark:hover:bg-gray-700/90 hover:text-gray-700 dark:hover:text-gray-200 active:scale-90 transition-all duration-200',
+              isPane && 'hidden',
+            )}
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>

@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Clase",
+      "scenes": "Diapositivas",
+      "agents": "Grupo",
+      "talk": "Debate"
+    },
+    "roster": {
+      "title": "Grupo",
+      "teacher": "Docente",
+      "student": "Compañero",
+      "you": "Tú"
+    },
+    "surface": {
+      "slide": "Diapositivas",
+      "board": "Pizarrón",
+      "group": "Cambiar entre diapositivas y pizarrón"
+    }
   }
 }

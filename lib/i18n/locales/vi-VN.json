@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Bài học",
+      "scenes": "Trang",
+      "agents": "Lớp",
+      "talk": "Thảo luận"
+    },
+    "roster": {
+      "title": "Lớp",
+      "teacher": "Giáo viên",
+      "student": "Bạn học",
+      "you": "Bạn"
+    },
+    "surface": {
+      "slide": "Trang",
+      "board": "Bảng",
+      "group": "Chuyển giữa trang và bảng"
+    }
   }
 }

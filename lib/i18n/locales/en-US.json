@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Lesson",
+      "scenes": "Slides",
+      "agents": "Class",
+      "talk": "Discussion"
+    },
+    "roster": {
+      "title": "Class",
+      "teacher": "Teacher",
+      "student": "Classmate",
+      "you": "You"
+    },
+    "surface": {
+      "slide": "Slides",
+      "board": "Whiteboard",
+      "group": "Switch between slides and the whiteboard"
+    }
   }
 }

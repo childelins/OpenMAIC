@@ -41,6 +41,13 @@ import { useWidgetIframeStore } from '@/lib/store/widget-iframe';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
 import type { Action, DiscussionAction, SpeechAction } from '@/lib/types/action';
 import { cn } from '@/lib/utils';
+import { useIsPortrait } from '@/lib/hooks/use-media-query';
+import { PortraitTabBar, type PortraitPane } from '@/components/classroom/ipad/portrait-tab-bar';
+import { AgentRosterPane } from '@/components/classroom/ipad/agent-roster-pane';
+import {
+  WhiteboardSurfaceSwitch,
+  type ClassroomSurface,
+} from '@/components/classroom/ipad/whiteboard-surface-switch';
 import { ChatArea, type ChatAreaRef } from '@/components/chat/chat-area';
 import type { SessionCleanupPayload } from '@/components/chat/use-chat-sessions';
 import { agentsToParticipants, useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -234,6 +241,29 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const whiteboardOpen = useCanvasStore.use.whiteboardOpen();
     const whiteboardRecommendedOpen = useCanvasStore.use.whiteboardRecommendedOpen();
     const setWhiteboardOpenManually = useCanvasStore.use.setWhiteboardOpenManually();
+
+    /**
+     * iPad portrait re-arrangement.
+     *
+     * The three classroom columns stay exactly where they are in the tree and
+     * portrait is applied as CSS on top of them, rather than moving them into a
+     * differently-shaped shell. That is deliberate: relocating them between two
+     * tree positions would make React unmount and remount the subtree on every
+     * rotation, and `ChatArea` owns the chat sessions and the streaming buffers.
+     * Rotating the iPad mid-lecture must not restart it.
+     *
+     * So portrait = the outer box becomes a column, the tab bar joins it, and
+     * the three columns hide/show by pane. `SceneSidebar` and `ChatArea` take a
+     * `pane` variant that drops their fixed width and drag handles, because in
+     * portrait they are the whole tab rather than a rail beside it.
+     */
+    const portrait = useIsPortrait();
+    const [portraitPane, setPortraitPane] = useState<PortraitPane>('stage');
+
+    // A view of the one whiteboard boolean, not a second copy of it, so the
+    // segmented control and the toolbar's pencil button cannot disagree about
+    // which surface is showing.
+    const classroomSurface: ClassroomSurface = whiteboardOpen ? 'board' : 'slide';
 
     // Selected agents from settings store (Zustand)
     const selectedAgentIds = useSettingsStore((s) => s.selectedAgentIds);
@@ -1592,19 +1622,37 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         ref={stageRef}
         className={cn(
           'flex-1 flex overflow-hidden bg-gray-50 dark:bg-gray-900',
+          // Portrait stacks the tab bar under the panes; landscape keeps the
+          // three columns side by side.
+          portrait && 'flex-col',
           isPresenting && !controlsVisible && 'cursor-none',
         )}
       >
-        <SceneSidebar
-          collapsed={sidebarCollapsed}
-          onCollapseChange={setSidebarCollapsed}
-          onSceneSelect={gatedSceneSwitch}
-          onRetryOutline={onRetryOutline}
-          isCourseComplete={isCourseComplete}
-        />
+        {/* `contents` so this wrapper is transparent to layout in landscape,
+            where the sidebar sizes itself; in portrait it carries only the
+            hide. */}
+        <div
+          data-portrait-pane="scenes"
+          className={cn('contents', portrait && portraitPane !== 'scenes' && 'hidden')}
+        >
+          <SceneSidebar
+            variant={portrait ? 'pane' : 'column'}
+            collapsed={portrait ? false : sidebarCollapsed}
+            onCollapseChange={setSidebarCollapsed}
+            onSceneSelect={gatedSceneSwitch}
+            onRetryOutline={onRetryOutline}
+            isCourseComplete={isCourseComplete}
+          />
+        </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col overflow-hidden min-w-0 relative">
+        <div
+          data-portrait-pane="stage"
+          className={cn(
+            'flex-1 flex flex-col overflow-hidden min-w-0 relative',
+            portrait && portraitPane !== 'stage' && 'hidden',
+          )}
+        >
           {/* Header — playback only. The Pro Switch fires `onEnterProMode`
             (passed by the parent Stage) which awaits our `teardown()`
             before the parent flips mode to 'edit'. */}
@@ -1622,6 +1670,25 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               hideBackControl={hideHeaderBackControl}
               hideGlobalControls={hideHeaderGlobalControls}
               hideCourseActions={hideHeaderCourseActions}
+            />
+          )}
+
+          {/* The flip control, portrait only. Landscape already has the
+              whiteboard button in the transport, and a second control for the
+              same state would just be noise. */}
+          {portrait && (
+            <WhiteboardSurfaceSwitch
+              surface={classroomSurface}
+              onSurface={(next) => {
+                if ((next === 'board') !== whiteboardOpen) handleWhiteboardToggle();
+              }}
+              recommendationPending={whiteboardRecommendedOpen && !whiteboardOpen}
+              labels={{
+                slide: t('ipadClassroom.surface.slide'),
+                board: t('ipadClassroom.surface.board'),
+                group: t('ipadClassroom.surface.group'),
+                recommended: t('whiteboard.recommended'),
+              }}
             />
           )}
 
@@ -1872,10 +1939,22 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
 
         {/* Chat Area — playback / autonomous always renders it here; Pro
           (edit) mode unmounts this whole PlaybackChromeRoot, so the
-          edit branch has no chat. */}
-        <div className="flex shrink-0">
+          edit branch has no chat.
+
+          Hidden rather than unmounted in portrait: `chatAreaRef` is what
+          starts lectures, starts discussions and pauses the streaming
+          buffers, and every one of those calls silently no-ops once the ref is
+          null. */}
+        <div
+          data-portrait-pane="talk"
+          className={cn(
+            portrait ? 'h-full min-h-0 w-full' : 'flex shrink-0',
+            portrait && portraitPane !== 'talk' && 'hidden',
+          )}
+        >
           <ChatArea
             ref={chatAreaRef}
+            variant={portrait ? 'pane' : 'column'}
             width={chatAreaWidth}
             onWidthChange={setChatAreaWidth}
             collapsed={chatAreaCollapsed}
@@ -1943,6 +2022,40 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             shouldHoldAfterReveal={discussionTTS.shouldHold}
           />
         </div>
+
+        {/* Members — portrait only. Landscape keeps the roster inside
+            Roundtable's avatar row, where it is a strip rather than a pane. */}
+        {portrait && (
+          <div
+            data-portrait-pane="agents"
+            className={cn('h-full min-h-0 w-full', portraitPane !== 'agents' && 'hidden')}
+          >
+            <AgentRosterPane
+              participants={participants}
+              agents={selectedAgents}
+              labels={{
+                title: t('ipadClassroom.roster.title'),
+                teacher: t('ipadClassroom.roster.teacher'),
+                student: t('ipadClassroom.roster.student'),
+                you: t('ipadClassroom.roster.you'),
+              }}
+            />
+          </div>
+        )}
+
+        {portrait && (
+          <PortraitTabBar
+            value={portraitPane}
+            onChange={setPortraitPane}
+            labels={{
+              stage: t('ipadClassroom.tabs.stage'),
+              scenes: t('ipadClassroom.tabs.scenes'),
+              agents: t('ipadClassroom.tabs.agents'),
+              talk: t('ipadClassroom.tabs.talk'),
+            }}
+            badges={{ talk: chatIsStreaming }}
+          />
+        )}
 
         {/* Scene switch confirmation dialog */}
         <AlertDialog

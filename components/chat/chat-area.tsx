@@ -34,6 +34,18 @@ interface ChatAreaProps {
   onWidthChange?: (width: number) => void;
   collapsed?: boolean;
   onCollapseChange?: (collapsed: boolean) => void;
+  /**
+   * `column` is the desktop right rail: a fixed, draggable width with a seam
+   * down its left edge. `pane` fills the box it is given, which is how the iPad
+   * portrait shell shows the discussion as a full-width tab.
+   *
+   * Note for the pane host: this component must stay MOUNTED even when its tab
+   * is not showing. `ChatAreaRef` drives lecture and discussion transport from
+   * `PlaybackChromeRoot` (startLecture, startDiscussion, buffer pause/resume),
+   * and every one of those calls silently no-ops once the ref is null. Hide it
+   * with `display: none`, not by unmounting.
+   */
+  variant?: 'column' | 'pane';
   activeBubbleId?: string | null;
   onActiveBubble?: (messageId: string | null) => void;
   onLiveSpeech?: (text: string | null, agentId?: string | null) => void;
@@ -92,6 +104,7 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
       onWidthChange,
       collapsed = false,
       onCollapseChange,
+      variant = 'column',
       activeBubbleId,
       onActiveBubble,
       onLiveSpeech,
@@ -263,20 +276,28 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
     );
 
     const displayWidth = collapsed ? 0 : width;
+    const isPane = variant === 'pane';
 
     return (
       <div
-        style={{
-          width: displayWidth,
-          transition: isDragging ? 'none' : 'width 0.3s ease',
-        }}
+        style={
+          isPane
+            ? undefined
+            : {
+                width: displayWidth,
+                transition: isDragging ? 'none' : 'width 0.3s ease',
+              }
+        }
         className={cn(
-          'bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl border-l border-gray-100 dark:border-gray-800 shadow-[-2px_0_24px_rgba(0,0,0,0.02)] flex flex-col shrink-0 z-20 relative overflow-visible',
+          'bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl flex flex-col z-20 relative overflow-visible',
+          isPane
+            ? 'h-full w-full'
+            : 'border-l border-gray-100 dark:border-gray-800 shadow-[-2px_0_24px_rgba(0,0,0,0.02)] shrink-0',
           className,
         )}
       >
-        {/* Drag handle */}
-        {!collapsed && (
+        {/* Drag handle — column mode only; a pane has no left edge to drag. */}
+        {!collapsed && !isPane && (
           <div
             onMouseDown={handleDragStart}
             className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-50 group hover:bg-purple-400/30 dark:hover:bg-purple-600/30 active:bg-purple-500/40 dark:active:bg-purple-500/40 transition-colors"
@@ -285,7 +306,12 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
           </div>
         )}
 
-        <div className={cn('flex flex-col w-full h-full overflow-hidden', collapsed && 'hidden')}>
+        <div
+          className={cn(
+            'flex flex-col w-full h-full overflow-hidden',
+            collapsed && !isPane && 'hidden',
+          )}
+        >
           <Tabs
             value={activeTab}
             onValueChange={(v) => setActiveTab(v as 'lecture' | 'chat')}
@@ -311,7 +337,7 @@ export const ChatArea = forwardRef<ChatAreaRef, ChatAreaProps>(
                 </TabsTrigger>
               </TabsList>
 
-              {onCollapseChange && (
+              {onCollapseChange && !isPane && (
                 <button
                   onClick={() => onCollapseChange(true)}
                   className="w-7 h-7 shrink-0 rounded-lg flex items-center justify-center bg-gray-100/80 dark:bg-gray-800/80 text-gray-500 dark:text-gray-400 ring-1 ring-black/[0.04] dark:ring-white/[0.06] hover:bg-gray-200/90 dark:hover:bg-gray-700/90 hover:text-gray-700 dark:hover:text-gray-200 active:scale-90 transition-all duration-200"

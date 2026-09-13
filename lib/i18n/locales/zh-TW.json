@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "課堂",
+      "scenes": "場景",
+      "agents": "成員",
+      "talk": "討論"
+    },
+    "roster": {
+      "title": "成員",
+      "teacher": "老師",
+      "student": "同學",
+      "you": "你"
+    },
+    "surface": {
+      "slide": "課件",
+      "board": "白板",
+      "group": "切換課件與白板"
+    }
   }
 }

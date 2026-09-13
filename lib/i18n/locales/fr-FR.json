@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "Cours",
+      "scenes": "Diapositives",
+      "agents": "Classe",
+      "talk": "Discussion"
+    },
+    "roster": {
+      "title": "Classe",
+      "teacher": "Enseignant",
+      "student": "Camarade",
+      "you": "Vous"
+    },
+    "surface": {
+      "slide": "Diapositives",
+      "board": "Tableau blanc",
+      "group": "Basculer entre les diapositives et le tableau"
+    }
   }
 }

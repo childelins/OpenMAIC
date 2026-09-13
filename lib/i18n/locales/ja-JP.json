@@ -2036,5 +2036,24 @@
         "materialExtraction": null
       }
     }
+  },
+  "ipadClassroom": {
+    "tabs": {
+      "stage": "授業",
+      "scenes": "スライド",
+      "agents": "メンバー",
+      "talk": "ディスカッション"
+    },
+    "roster": {
+      "title": "メンバー",
+      "teacher": "先生",
+      "student": "クラスメート",
+      "you": "あなた"
+    },
+    "surface": {
+      "slide": "スライド",
+      "board": "ホワイトボード",
+      "group": "スライドとホワイトボードを切り替え"
+    }
   }
 }

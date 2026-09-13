@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   roundtableProps: undefined as Record<string, unknown> | undefined,
   canvasProps: undefined as Record<string, unknown> | undefined,
+  sidebarProps: undefined as Record<string, unknown> | undefined,
+  chatProps: undefined as Record<string, unknown> | undefined,
   piEnabled: true,
   coursewareReferenceEnabled: true,
   topicActive: false,
@@ -169,7 +171,12 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   }),
 }));
 
-vi.mock('@/components/stage/scene-sidebar', () => ({ SceneSidebar: () => null }));
+vi.mock('@/components/stage/scene-sidebar', () => ({
+  SceneSidebar: (props: Record<string, unknown>) => {
+    mocks.sidebarProps = props;
+    return null;
+  },
+}));
 vi.mock('@/components/header', () => ({ Header: () => null }));
 vi.mock('@/components/canvas/canvas-area', async () => {
   const React = await import('react');
@@ -235,7 +242,8 @@ vi.mock('@/components/roundtable', async () => {
 vi.mock('@/components/chat/chat-area', async () => {
   const React = await import('react');
   return {
-    ChatArea: React.forwardRef(function MockChatArea(_props, ref) {
+    ChatArea: React.forwardRef(function MockChatArea(props, ref) {
+      mocks.chatProps = props as Record<string, unknown>;
       React.useImperativeHandle(ref, () => ({
         sendMessage: mocks.sendMessage,
         endActiveSession: vi.fn().mockResolvedValue(undefined),
@@ -779,5 +787,142 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * The iPad portrait arrangement, which is the one part of the shell that lives
+ * in this component rather than in `components/classroom/ipad/`: the three
+ * columns keep their positions in the tree and portrait is applied as CSS on
+ * top of them, so what has to be verified here is that the arrangement actually
+ * follows the orientation and the tabs.
+ *
+ * The tree stability is the reason it is built this way — see the comment on
+ * `portrait` in the component. These tests pin the observable half of it.
+ */
+describe('PlaybackChromeRoot iPad portrait arrangement', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  /** Force the orientation query the shell asks for. */
+  function stubOrientation(portrait: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('portrait') ? portrait : false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+  }
+
+  const pane = (key: string) => container.querySelector(`[data-portrait-pane="${key}"]`);
+  const isHidden = (key: string) => pane(key)?.classList.contains('hidden') ?? null;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    mocks.sidebarProps = undefined;
+    mocks.chatProps = undefined;
+    mocks.engineMode = 'idle';
+    stageState.scenes = [scene, secondScene];
+    stageState.currentSceneId = scene.id;
+    settingsState.autoPlayLecture = false;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  function click(testId: string) {
+    act(() => {
+      container
+        .querySelector(`[data-testid="${testId}"]`)!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+  }
+
+  async function render() {
+    await act(async () => {
+      root.render(createElement(PlaybackChromeRoot));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it('adds the tab bar, the flip control and the roster, and starts on the lesson', async () => {
+    stubOrientation(true);
+    await render();
+
+    expect(container.querySelector('[data-testid="portrait-tab-bar"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="whiteboard-surface-switch"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="agent-roster-pane"]')).not.toBeNull();
+
+    expect(isHidden('stage')).toBe(false);
+    expect(isHidden('scenes')).toBe(true);
+    expect(isHidden('talk')).toBe(true);
+    expect(isHidden('agents')).toBe(true);
+  });
+
+  it('re-homes the rails as full-width panes and drops their drag handles', async () => {
+    stubOrientation(true);
+    await render();
+
+    // `pane` is what removes the fixed width, the seam border and the resize
+    // handle — a 220px rail cannot become a tab without it.
+    expect(mocks.sidebarProps?.variant).toBe('pane');
+    expect(mocks.chatProps?.variant).toBe('pane');
+    // Collapsed is meaningless for a pane: it would leave an empty tab.
+    expect(mocks.sidebarProps?.collapsed).toBe(false);
+  });
+
+  it('swaps panes from the tab bar without unmounting any of them', async () => {
+    stubOrientation(true);
+    await render();
+
+    click('portrait-tab-scenes');
+    expect(isHidden('scenes')).toBe(false);
+    expect(isHidden('stage')).toBe(true);
+
+    click('portrait-tab-talk');
+    expect(isHidden('talk')).toBe(false);
+    expect(isHidden('scenes')).toBe(true);
+
+    click('portrait-tab-agents');
+    expect(isHidden('agents')).toBe(false);
+    expect(isHidden('talk')).toBe(true);
+
+    // The chat pane is hidden, never removed: `chatAreaRef` is what starts
+    // lectures and discussions, and it goes null on unmount.
+    expect(pane('talk')).not.toBeNull();
+    expect(container.querySelectorAll('[data-portrait-pane]')).toHaveLength(4);
+
+    click('portrait-tab-stage');
+    expect(isHidden('stage')).toBe(false);
+  });
+
+  it('leaves the landscape layout alone', async () => {
+    stubOrientation(false);
+    await render();
+
+    expect(container.querySelector('[data-testid="portrait-tab-bar"]')).toBeNull();
+    expect(container.querySelector('[data-testid="whiteboard-surface-switch"]')).toBeNull();
+    expect(container.querySelector('[data-testid="agent-roster-pane"]')).toBeNull();
+
+    // Nothing is hidden, and the rails are columns again.
+    expect(isHidden('stage')).toBe(false);
+    expect(isHidden('scenes')).toBe(false);
+    expect(isHidden('talk')).toBe(false);
+    expect(mocks.sidebarProps?.variant).toBe('column');
+    expect(mocks.chatProps?.variant).toBe('column');
   });
 });
