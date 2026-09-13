@@ -2054,6 +2054,13 @@
       "slide": "Folien",
       "board": "Whiteboard",
       "group": "Zwischen Folien und Whiteboard wechseln"
+    },
+    "dock": {
+      "prev": "Vorherige Folie",
+      "next": "Nächste Folie",
+      "play": "Abspielen",
+      "pause": "Pause",
+      "progress": "Wiedergabefortschritt"
     }
   }
 }

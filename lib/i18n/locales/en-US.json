@@ -2054,6 +2054,13 @@
       "slide": "Slides",
       "board": "Whiteboard",
       "group": "Switch between slides and the whiteboard"
+    },
+    "dock": {
+      "prev": "Previous slide",
+      "next": "Next slide",
+      "play": "Play",
+      "pause": "Pause",
+      "progress": "Playback progress"
     }
   }
 }

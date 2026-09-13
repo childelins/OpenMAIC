@@ -44,6 +44,8 @@ import { cn } from '@/lib/utils';
 import { useIsPortrait } from '@/lib/hooks/use-media-query';
 import { PortraitTabBar, type PortraitPane } from '@/components/classroom/ipad/portrait-tab-bar';
 import { AgentRosterPane } from '@/components/classroom/ipad/agent-roster-pane';
+import { TransportDock } from '@/components/classroom/ipad/transport-dock';
+import { ProactiveCard } from '@/components/chat/proactive-card';
 import {
   WhiteboardSurfaceSwitch,
   type ClassroomSurface,
@@ -259,6 +261,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
      */
     const portrait = useIsPortrait();
     const [portraitPane, setPortraitPane] = useState<PortraitPane>('stage');
+    /** Anchors the proactive discussion card just above the portrait transport. */
+    const portraitDockRef = useRef<HTMLDivElement>(null);
 
     // A view of the one whiteboard boolean, not a second copy of it, so the
     // segmented control and the toolbar's pencil button cannot disagree about
@@ -283,6 +287,29 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       () =>
         selectedAgentIds.map((id) => agentsRecord[id]).filter((a): a is AgentConfig => a != null),
       [agentsRecord, selectedAgentIds],
+    );
+
+    /**
+     * Who the proactive discussion card speaks for.
+     *
+     * Portrait does not render `Roundtable`, and `Roundtable` is where that card
+     * normally lives — so portrait renders it itself, anchored to the transport
+     * dock. See `TransportDock.anchorRef` for why the card has to exist at all:
+     * a trigger the student cannot answer leaves the engine paused forever.
+     */
+    const discussionAgent = useMemo(
+      () =>
+        discussionTrigger
+          ? selectedAgents.find((agent) => agent.id === discussionTrigger.agentId)
+          : undefined,
+      [discussionTrigger, selectedAgents],
+    );
+    const discussionParticipant = useMemo(
+      () =>
+        discussionTrigger
+          ? participants.find((participant) => participant.id === discussionTrigger.agentId)
+          : undefined,
+      [discussionTrigger, participants],
     );
 
     // Discussion TTS: audio indicator state
@@ -1428,6 +1455,24 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
 
     // get action information
     const totalActions = currentScene?.actions?.length || 0;
+
+    /**
+     * A lecture is live and the student may interrupt it. Extracted so the
+     * toolbar, `Roundtable` and the portrait dock read the same expression
+     * rather than three copies of it drifting apart.
+     */
+    const showStopDiscussion =
+      engineMode === 'live' ||
+      ((chatIsStreaming || chatIsSoftClosing) &&
+        (chatSessionType === 'qa' || chatSessionType === 'discussion'));
+
+    // Narration progress inside the current scene. `00/00` when the scene has no
+    // actions yet, which is what an ungenerated scene looks like.
+    const playbackActionCursor = (currentPlaybackActionIndex ?? 0) + 1;
+    const playbackProgress = totalActions > 0 ? playbackActionCursor / totalActions : 0;
+    const playbackProgressLabel = `${String(
+      totalActions > 0 ? Math.min(playbackActionCursor, totalActions) : 0,
+    ).padStart(2, '0')}/${String(totalActions).padStart(2, '0')}`;
     const canJumpToAction = useCallback(
       (sceneId: string, actionIndex: number): boolean => {
         if (sceneId !== currentSceneId) return false;
@@ -1729,11 +1774,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               onWhiteboardClose={handleWhiteboardToggle}
               isPresenting={isPresenting}
               onTogglePresentation={togglePresentation}
-              showStopDiscussion={
-                engineMode === 'live' ||
-                ((chatIsStreaming || chatIsSoftClosing) &&
-                  (chatSessionType === 'qa' || chatSessionType === 'discussion'))
-              }
+              showStopDiscussion={showStopDiscussion}
               onStopDiscussion={handleStopDiscussion}
               onContinueDiscussion={handleContinueDiscussion}
               showElementReference={showElementReference}
@@ -1756,8 +1797,14 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             />
           </div>
 
-          {/* Roundtable Area */}
-          {mode === 'playback' && (
+          {/* Roundtable Area — landscape only.
+
+              In portrait the dock below takes over the transport, and the one
+              part of `Roundtable` that can *block* playback — the proactive
+              discussion card — is rendered by the dock instead. Leaving
+              `Roundtable` mounted in portrait as well would put two identical
+              transports ninety pixels apart. */}
+          {mode === 'playback' && !portrait && (
             <div
               className={cn(
                 'transition-opacity duration-300',
@@ -1934,6 +1981,57 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 onClearElementReference={() => setDraftElementReference(null)}
               />
             </div>
+          )}
+
+          {/* Portrait transport. Landscape still gets its controls from
+              `Roundtable`'s toolbar; portrait has no Roundtable, and that
+              toolbar's 24px buttons are below what a finger can hit. */}
+          {portrait && mode === 'playback' && (
+            <>
+              <TransportDock
+                anchorRef={portraitDockRef}
+                subtitle={playbackView.sourceText || null}
+                progress={playbackProgress}
+                progressLabel={playbackProgressLabel}
+                playing={canvasEngineState === 'playing'}
+                sceneIndex={currentSceneIndex}
+                sceneCount={totalScenesCount}
+                showStopDiscussion={showStopDiscussion}
+                isSoftClosing={chatIsSoftClosing}
+                softCloseDeadline={softCloseDeadline}
+                onPrev={handlePreviousScene}
+                onPlayPause={() => void handlePlayPause()}
+                onNext={handleNextScene}
+                onStopDiscussion={handleStopDiscussion}
+                onContinueDiscussion={handleContinueDiscussion}
+                labels={{
+                  prev: t('ipadClassroom.dock.prev'),
+                  next: t('ipadClassroom.dock.next'),
+                  play: t('ipadClassroom.dock.play'),
+                  pause: t('ipadClassroom.dock.pause'),
+                  stopDiscussion: t('roundtable.stopDiscussion'),
+                  continueDiscussion: t('roundtable.softClosing'),
+                  progress: t('ipadClassroom.dock.progress'),
+                }}
+              />
+              {/* The card auto-skips on its own timer (see `ProactiveCard`), so a
+                  student who ignores it is not stuck — but it has to exist for
+                  that timer to run at all. */}
+              {discussionRequest && (
+                <ProactiveCard
+                  action={discussionRequest}
+                  mode={engineMode === 'paused' ? 'paused' : 'playback'}
+                  anchorRef={portraitDockRef}
+                  align="left"
+                  agentName={discussionParticipant?.name || discussionAgent?.name}
+                  agentAvatar={discussionParticipant?.avatar || discussionAgent?.avatar}
+                  agentColor={discussionAgent?.color}
+                  onSkip={() => engineRef.current?.skipDiscussion()}
+                  onListen={() => engineRef.current?.confirmDiscussion()}
+                  onTogglePause={() => void handlePlayPause()}
+                />
+              )}
+            </>
           )}
         </div>
 

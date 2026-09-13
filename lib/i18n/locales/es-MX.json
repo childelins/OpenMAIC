@@ -2054,6 +2054,13 @@
       "slide": "Diapositivas",
       "board": "Pizarrón",
       "group": "Cambiar entre diapositivas y pizarrón"
+    },
+    "dock": {
+      "prev": "Diapositiva anterior",
+      "next": "Siguiente diapositiva",
+      "play": "Reproducir",
+      "pause": "Pausar",
+      "progress": "Progreso de reproducción"
     }
   }
 }

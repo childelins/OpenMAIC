@@ -2054,6 +2054,13 @@
       "slide": "Trang",
       "board": "Bảng",
       "group": "Chuyển giữa trang và bảng"
+    },
+    "dock": {
+      "prev": "Trang trước",
+      "next": "Trang tiếp theo",
+      "play": "Phát",
+      "pause": "Tạm dừng",
+      "progress": "Tiến độ phát"
     }
   }
 }

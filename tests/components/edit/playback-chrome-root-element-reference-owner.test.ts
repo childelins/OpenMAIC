@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   roundtableProps: undefined as Record<string, unknown> | undefined,
+  proactiveCardProps: undefined as Record<string, unknown> | undefined,
+  skipDiscussionCalls: 0,
+  confirmDiscussionCalls: 0,
   canvasProps: undefined as Record<string, unknown> | undefined,
   sidebarProps: undefined as Record<string, unknown> | undefined,
   chatProps: undefined as Record<string, unknown> | undefined,
@@ -19,6 +22,12 @@ const mocks = vi.hoisted(() => ({
         onModeChange?: (mode: 'idle' | 'playing' | 'paused') => void;
         onUserInterrupt?: (text: string) => void;
         onComplete?: () => void;
+        onProactiveShow?: (trigger: {
+          id: string;
+          question: string;
+          prompt?: string;
+          agentId?: string;
+        }) => void;
       }
     | undefined,
   handleUserInterrupt: vi.fn(),
@@ -196,6 +205,16 @@ vi.mock('@/components/canvas/canvas-area', async () => {
     },
   };
 });
+vi.mock('@/components/chat/proactive-card', async () => {
+  const React = await import('react');
+  return {
+    ProactiveCard: (props: Record<string, unknown>) => {
+      mocks.proactiveCardProps = props;
+      return React.createElement('div', { 'data-testid': 'proactive-card' });
+    },
+  };
+});
+
 vi.mock('@/components/roundtable', async () => {
   const React = await import('react');
   return {
@@ -243,6 +262,11 @@ vi.mock('@/components/chat/chat-area', async () => {
   const React = await import('react');
   return {
     ChatArea: React.forwardRef(function MockChatArea(props, ref) {
+      // Drive-by: the only `eslint` error in the repo at the time of writing.
+      // This stub calls a hook (`useImperativeHandle`), which is what makes the
+      // rule treat it as a real component — and capturing the props is the
+      // entire point of a test double, so the mutation stays.
+      // eslint-disable-next-line react-hooks/immutability -- test double
       mocks.chatProps = props as Record<string, unknown>;
       React.useImperativeHandle(ref, () => ({
         sendMessage: mocks.sendMessage,
@@ -302,8 +326,12 @@ vi.mock('@/lib/playback', () => ({
     start() {}
     continuePlayback() {}
     pause() {}
-    confirmDiscussion() {}
-    skipDiscussion() {}
+    confirmDiscussion() {
+      mocks.confirmDiscussionCalls += 1;
+    }
+    skipDiscussion() {
+      mocks.skipDiscussionCalls += 1;
+    }
   },
   computePlaybackView: () => ({ kind: 'idle', isTopicActive: mocks.topicActive }),
   shouldAutoResumeLecture: () => false,
@@ -828,6 +856,12 @@ describe('PlaybackChromeRoot iPad portrait arrangement', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     mocks.sidebarProps = undefined;
     mocks.chatProps = undefined;
+    // Reset here because the tests below assert its *absence* in portrait, and
+    // the outer describes leave it set from their landscape renders.
+    mocks.roundtableProps = undefined;
+    mocks.proactiveCardProps = undefined;
+    mocks.skipDiscussionCalls = 0;
+    mocks.confirmDiscussionCalls = 0;
     mocks.engineMode = 'idle';
     stageState.scenes = [scene, secondScene];
     stageState.currentSceneId = scene.id;
@@ -924,5 +958,82 @@ describe('PlaybackChromeRoot iPad portrait arrangement', () => {
     expect(isHidden('talk')).toBe(false);
     expect(mocks.sidebarProps?.variant).toBe('column');
     expect(mocks.chatProps?.variant).toBe('column');
+  });
+
+  it('hands the transport to the dock in portrait, and back to Roundtable in landscape', async () => {
+    stubOrientation(true);
+    await render();
+
+    // Portrait: the dock is the transport, and Roundtable is not mounted at all —
+    // it would otherwise sit ninety pixels above the dock running the same four
+    // controls at 24px.
+    expect(container.querySelector('[data-testid="transport-dock"]')).not.toBeNull();
+    expect(mocks.roundtableProps).toBeUndefined();
+
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    stubOrientation(false);
+    await render();
+
+    expect(container.querySelector('[data-testid="transport-dock"]')).toBeNull();
+    expect(mocks.roundtableProps).toBeDefined();
+  });
+
+  it('shows where the narration is, which nothing in the classroom did before', async () => {
+    stubOrientation(true);
+    stageState.scenes = [
+      {
+        ...scene,
+        actions: [
+          { type: 'speech', id: 'a-1', text: 'First' },
+          { type: 'speech', id: 'a-2', text: 'Second' },
+          { type: 'speech', id: 'a-3', text: 'Third' },
+          { type: 'speech', id: 'a-4', text: 'Fourth' },
+        ],
+      },
+      secondScene,
+    ] as never;
+    await render();
+
+    const bar = container.querySelector('[data-testid="transport-progress"]');
+    // Action cursor starts at 0, so the first of four is showing.
+    expect(bar?.getAttribute('aria-valuenow')).toBe('25');
+    expect(container.querySelector('[data-testid="transport-dock"]')?.textContent).toContain(
+      '01/04',
+    );
+  });
+
+  it('keeps a triggered discussion answerable in portrait', async () => {
+    // The engine pauses at a trigger until confirmDiscussion() or
+    // skipDiscussion() runs, and the auto-skip timer lives inside the card —
+    // so if portrait mounted no card, the lesson would wait forever.
+    stubOrientation(true);
+    await render();
+
+    await act(async () => {
+      mocks.engineOptions?.onProactiveShow?.({
+        id: 'trigger-1',
+        question: '那 1 到底算不算质数？',
+        prompt: '想想看',
+        agentId: 'default-2',
+      });
+    });
+
+    // The card itself is portaled and positions itself from an anchor rect in a
+    // requestAnimationFrame tick, so what is pinned here is the wiring: portrait
+    // mounted it, and its Skip reaches the engine. Without that call the engine
+    // stays paused on the trigger and the lesson never resumes.
+    expect(mocks.proactiveCardProps).toBeDefined();
+    expect(mocks.proactiveCardProps?.anchorRef).toBeDefined();
+
+    act(() => (mocks.proactiveCardProps?.onSkip as (() => void) | undefined)?.());
+    expect(mocks.skipDiscussionCalls).toBe(1);
+
+    act(() => (mocks.proactiveCardProps?.onListen as (() => void) | undefined)?.());
+    expect(mocks.confirmDiscussionCalls).toBe(1);
   });
 });

@@ -2054,6 +2054,13 @@
       "slide": "Slides",
       "board": "Quadro",
       "group": "Alternar entre slides e quadro"
+    },
+    "dock": {
+      "prev": "Slide anterior",
+      "next": "Próximo slide",
+      "play": "Reproduzir",
+      "pause": "Pausar",
+      "progress": "Progresso da reprodução"
     }
   }
 }

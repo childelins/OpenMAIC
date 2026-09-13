@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortraitTabBar } from '@/components/classroom/ipad/portrait-tab-bar';
 import { AgentRosterPane } from '@/components/classroom/ipad/agent-roster-pane';
 import { WhiteboardSurfaceSwitch } from '@/components/classroom/ipad/whiteboard-surface-switch';
+import { TransportDock } from '@/components/classroom/ipad/transport-dock';
 
 /**
  * The pieces the iPad portrait shell is assembled from. Each one is only
@@ -235,5 +236,144 @@ describe('WhiteboardSurfaceSwitch', () => {
     );
 
     expect(dot()).toBeNull();
+  });
+});
+
+describe('TransportDock', () => {
+  const labels = {
+    prev: '上一页',
+    next: '下一页',
+    play: '播放',
+    pause: '暂停',
+    stopDiscussion: '结束讨论',
+    continueDiscussion: '继续讨论',
+    progress: '播放进度',
+  };
+
+  const base = {
+    subtitle: '质数是只有 1 和它本身两个约数的自然数。',
+    progress: 0.25,
+    progressLabel: '03/12',
+    playing: false,
+    sceneIndex: 1,
+    sceneCount: 3,
+    onPrev: vi.fn(),
+    onPlayPause: vi.fn(),
+    onNext: vi.fn(),
+    labels,
+  };
+
+  const byId = (testId: string) => container!.querySelector(`[data-testid="${testId}"]`);
+
+  it('shows the narration and a read-only progress bar', () => {
+    render(createElement(TransportDock, base));
+
+    expect(byId('transport-subtitle')?.textContent).toBe(base.subtitle);
+    expect(byId('transport-progress')?.getAttribute('aria-valuenow')).toBe('25');
+    expect(byId('transport-progress')?.getAttribute('role')).toBe('progressbar');
+    expect(byId('transport-progress')?.getAttribute('aria-label')).toBe(labels.progress);
+  });
+
+  it('collapses the subtitle row when there is nothing being said', () => {
+    render(createElement(TransportDock, { ...base, subtitle: null }));
+
+    expect(byId('transport-subtitle')).toBeNull();
+    // The transport itself must survive a silent moment.
+    expect(byId('transport-play')).not.toBeNull();
+  });
+
+  it('clamps a nonsense progress value instead of rendering a broken bar', () => {
+    render(createElement(TransportDock, { ...base, progress: 4 }));
+    expect(byId('transport-progress')?.getAttribute('aria-valuenow')).toBe('100');
+
+    act(() => root!.unmount());
+    container!.remove();
+    render(createElement(TransportDock, { ...base, progress: Number.NaN }));
+    expect(byId('transport-progress')?.getAttribute('aria-valuenow')).toBe('0');
+  });
+
+  it('disables an end that cannot be reached', () => {
+    render(createElement(TransportDock, { ...base, sceneIndex: 0, sceneCount: 3 }));
+    expect(byId('transport-prev')?.hasAttribute('disabled')).toBe(true);
+    expect(byId('transport-next')?.hasAttribute('disabled')).toBe(false);
+
+    act(() => root!.unmount());
+    container!.remove();
+    render(createElement(TransportDock, { ...base, sceneIndex: 2, sceneCount: 3 }));
+    expect(byId('transport-next')?.hasAttribute('disabled')).toBe(true);
+    expect(byId('transport-prev')?.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('reports play and pause through one button', () => {
+    const onPlayPause = vi.fn();
+    render(createElement(TransportDock, { ...base, onPlayPause }));
+    expect(byId('transport-play')?.getAttribute('aria-label')).toBe(labels.play);
+
+    click('transport-play');
+    expect(onPlayPause).toHaveBeenCalledTimes(1);
+
+    act(() => root!.unmount());
+    container!.remove();
+    render(createElement(TransportDock, { ...base, playing: true }));
+    expect(byId('transport-play')?.getAttribute('aria-label')).toBe(labels.pause);
+    expect(byId('transport-play')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('hands the transport over to Stop Discussion while a discussion runs', () => {
+    const onStopDiscussion = vi.fn();
+    render(createElement(TransportDock, { ...base, showStopDiscussion: true, onStopDiscussion }));
+
+    // The play button is replaced, not stacked — the row stays one row.
+    expect(byId('transport-play')).toBeNull();
+    click('transport-stop-discussion');
+    expect(onStopDiscussion).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the soft-close grace window, because portrait has no toolbar to offer it', () => {
+    const onContinueDiscussion = vi.fn();
+    render(
+      createElement(TransportDock, {
+        ...base,
+        showStopDiscussion: true,
+        onStopDiscussion: vi.fn(),
+        isSoftClosing: true,
+        softCloseDeadline: Date.now() + 12_000,
+        onContinueDiscussion,
+      }),
+    );
+
+    const cont = byId('transport-continue-discussion');
+    expect(cont).not.toBeNull();
+    expect(cont?.textContent).toContain(labels.continueDiscussion);
+    // The countdown is the same one the toolbar shows, so a student who has
+    // only ever seen portrait is not surprised by the deadline.
+    expect(cont?.textContent).toMatch(/\d+s/);
+
+    click('transport-continue-discussion');
+    expect(onContinueDiscussion).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the grace button when no session is closing', () => {
+    render(
+      createElement(TransportDock, {
+        ...base,
+        showStopDiscussion: true,
+        onStopDiscussion: vi.fn(),
+        onContinueDiscussion: vi.fn(),
+      }),
+    );
+
+    expect(byId('transport-continue-discussion')).toBeNull();
+  });
+
+  it('keeps its targets at finger size', () => {
+    // jsdom does no layout, so this pins the intent (the utilities) rather than
+    // a measured box. 40px for the steps, 44px for the primary action — the
+    // landscape toolbar these replace is 24px.
+    render(createElement(TransportDock, base));
+
+    expect(byId('transport-prev')?.className).toContain('size-10');
+    expect(byId('transport-next')?.className).toContain('size-10');
+    expect(byId('transport-play')?.className).toContain('size-11');
   });
 });

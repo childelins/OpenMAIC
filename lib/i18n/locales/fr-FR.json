@@ -2054,6 +2054,13 @@
       "slide": "Diapositives",
       "board": "Tableau blanc",
       "group": "Basculer entre les diapositives et le tableau"
+    },
+    "dock": {
+      "prev": "Diapositive précédente",
+      "next": "Diapositive suivante",
+      "play": "Lire",
+      "pause": "Pause",
+      "progress": "Progression de la lecture"
     }
   }
 }
