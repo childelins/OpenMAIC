@@ -58,6 +58,35 @@ async function verifyToken(token: string, accessCode: string): Promise<boolean> 
   return mismatch === 0;
 }
 
+/** SHA-256 digest as hex, used to compare secrets over a fixed-length value. */
+async function digest(value: string): Promise<string> {
+  return bufToHex(await crypto.subtle.digest('SHA-256', encode(value).buffer as ArrayBuffer));
+}
+
+/**
+ * Compare a presented access code with the configured one without revealing how
+ * much of a guess was right.
+ *
+ * Both sides are digested first so the XOR loop runs over a fixed-length value.
+ * Comparing the raw strings would leak the code's length, and an early-exit
+ * `===` would leak how many leading characters matched — an oracle an attacker
+ * walks one character at a time.
+ */
+async function secretMatches(presented: string, expected: string): Promise<boolean> {
+  const [a, b] = await Promise.all([digest(presented), digest(expected)]);
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
+
+/** The `Bearer <token>` credential, or undefined when absent or malformed. */
+function readBearer(header: string | null): string | undefined {
+  // RFC 6750: the scheme is case-insensitive. Spaces/tabs only — `\s` would
+  // also accept a newline, which is a header-injection shape no client sends.
+  const match = /^Bearer[ \t]+(\S.*)$/i.exec(header?.trim() ?? '');
+  return match ? match[1].trim() || undefined : undefined;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -80,13 +109,24 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Check cookie — validate HMAC signature, not just existence
+  // Cookie arm first: browsers hold this cookie, so it is the hot path.
   const cookie = request.cookies.get('openmaic_access');
   if (cookie?.value && (await verifyToken(cookie.value, accessCode))) {
     return NextResponse.next();
   }
 
-  // API requests without valid cookie → 401
+  // Bearer arm: the contract live-demo.md states outright — "Include header
+  // `Authorization: Bearer <access-code>` on all API requests". A non-browser
+  // caller (the iPad shell, a CLI, a third-party integration) has no cookie jar,
+  // so without this arm every one of them is rejected exactly like an anonymous
+  // request. That was M0's measurement: the Bearer and anonymous arms returned
+  // 401 byte for byte, because the header was never read.
+  const bearer = readBearer(request.headers.get('authorization'));
+  if (bearer && (await secretMatches(bearer, accessCode))) {
+    return NextResponse.next();
+  }
+
+  // API requests with neither credential → 401
   if (pathname.startsWith('/api/')) {
     return NextResponse.json(
       { success: false, errorCode: 'INVALID_REQUEST', error: 'Access code required' },

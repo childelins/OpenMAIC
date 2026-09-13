@@ -17,6 +17,11 @@ export const API_ERROR_CODES = {
   CONTENT_SENSITIVE: 'CONTENT_SENSITIVE',
   UPSTREAM_ERROR: 'UPSTREAM_ERROR',
   RATE_LIMITED: 'RATE_LIMITED',
+  // Distinct from RATE_LIMITED on purpose: that code reports an upstream 429
+  // ("retry in a moment"), while this one is the deployment's own daily ceiling
+  // ("come back tomorrow"). A client that conflates them tells the user to
+  // retry when retrying cannot help. See lib/server/generation-quota.ts.
+  QUOTA_EXHAUSTED: 'QUOTA_EXHAUSTED',
   QWEN_VC_CONFIG_MISSING: 'QWEN_VC_CONFIG_MISSING',
   QWEN_VC_ENDPOINT_INVALID: 'QWEN_VC_ENDPOINT_INVALID',
   QWEN_VC_HTTP_ERROR: 'QWEN_VC_HTTP_ERROR',

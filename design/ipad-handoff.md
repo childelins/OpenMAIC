@@ -11,10 +11,11 @@
 | 底座 | OpenMAIC fork（Next.js 16 + React 19 单体应用） |
 | 客户端形态 | **iPad = PWA 复用现有前端**；服务端 API 化是为了解耦与安全边界，**不是为了换客户端**（ADR D1） |
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
-| 已实测 | 服务端 API 有三个硬缺口：Bearer 未实现、无配额、生成落本地磁盘（见 findings） |
-| **下一步** | **M1-2b**：决定是否允许 BYOK/unmanaged provider（是决策，不是改码）。之后 **M1-3 配额**（与 M1-1 同批） |
-| 已完成 | **M1-2a ✅**：`DEFAULT_MODEL=qwen:qwen3.7-plus`，零代码改动，已端到端复测通过（findings §3） |
-| git | M0 产物**已提交**（`f9b4867`、`32d29a6`），工作区干净。`.env.local` 不入库（gitignored）|
+| 已实测 | ~~服务端 API 有三个硬缺口~~ → **M1-1/M1-3 已实现**，只剩 M1-4（生成落本地磁盘） | 见 findings |
+| **下一步** | **M1-5**：usage/配额落库（表设计待定）。之后 **M1-4** 生成服务端化、**M1-6** 账号身份 |
+| 已完成 | **M1-2a ✅** 服务端选模型（`DEFAULT_MODEL`，零代码改动）；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
+| 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
+| git | 工作区见文末「工作区状态」。`.env.local` 不入库（gitignored） |
 
 ---
 
@@ -31,16 +32,65 @@
 
 ## 下一步动作
 
-### M1-2b · 确认 BYOK 策略（决策，不是改码）← 从这里开始
+### M1-5 · usage / 配额落库 ← 从这里开始
 
-如果客户端指定一个服务端**没有**配置的 provider（例如 `x-model: openai:gpt-5` 而服务端无 openai 条目），会落到 unmanaged 分支、用客户端自己的 key。这**不是漏洞也不是成本风险**（学生自己付钱），但它是产品策略：
+**为什么要做**：M1-3 的配额计数器现在落在 `data/quota/<date>.jsonl`（append-only，重启不清零）。两个已知限制都指向同一个修法：
 
-- 允许 → 高级用户可以自带 key，什么都不用做
-- 不允许 → 需要在 `resolveModel` 里加一条显式拒绝（形如现有那条 bedrock 门禁，`resolve-model.ts:106`）
+1. **多副本各算各的** —— N 个副本允许 `N × limit`（代码里显式写了这条注释）
+2. **usage 账本仍是文件** —— `data/usage/*.jsonl`，无法按账号计费
 
-**建议先允许，观察。** 学生产品里自带 key 的不是攻击者，是重度用户。
+**表设计尚未决定**（这是 M1-5 的本体工作）。参考物：`lib/server/agent-runtime/` 与 `packages/@openmaic/storage/` 已有可用的模式——schema 以 `CREATE TABLE IF NOT EXISTS` 字符串常量随初始化器安装，没有独立的 migration 目录。
 
-定了这条，剩下的 M1 顺序就单纯是执行：**M1-3 配额 → M1-1 Bearer → M1-4 生成服务端化 → M1-5 usage 落库 → M1-6 账号身份**。注意 **1→2→3 是一条链**（配额要按调用者计数 → 需要 Bearer → Bearer 不存在），拆开做会得到"按 cookie 计数、非浏览器客户端全部 401"的半成品。
+**做完之后**：`generation-quota.ts` 的 `subject` 参数会换成账号 id（M1-6），多副本限制随之消失。
+
+---
+
+### ✅ M1-1 · Bearer 认证（**已完成**，2026-09-13）
+
+`proxy.ts` 增加 Bearer 分支，兑现 `live-demo.md` 的承诺（"Include header `Authorization: Bearer <access-code>` on all API requests"）。
+
+- 比较走**摘要**（SHA-256 后 XOR 循环）：直接比字符串会泄长度，早退 `===` 会泄前缀匹配数
+- 只收原始 access code，**不收 cookie 那种 `timestamp.signature` 签名令牌**（契约说的是 code），有测试钉住
+- cookie 臂先判（浏览器热路径），页面请求放行不变
+
+**实测**（重启后的真实服务）：Bearer + `GET /api/stages` → `200`；错码 → `401`；无凭据 → `401`；cookie 臂 → `200`。**M0 时 Bearer 与匿名臂逐字相同的 401 已经消失。**
+
+### ✅ M1-3 · 每日配额（**已完成**，2026-09-13）
+
+新模块 `lib/server/generation-quota.ts`，在 `POST /api/generate-classroom` 建 job **之前**消费配额。
+
+- 默认 **10 次/UTC 日**（`live-demo.md` 的契约），`GENERATION_DAILY_QUOTA` 可配，`0` = 关闭
+- 超限：`403` + `errorCode: QUOTA_EXHAUSTED` + `error: "Daily quota exhausted"` + `Retry-After`
+- 每个响应都带 `RateLimit-Limit` / `-Remaining` / `-Reset`（M0 探针当时找不到任何限流头）
+- 只计**准入**不计成功：失败的生成通常已经花掉 token，这是成本闸不是成功计数器
+- 落 `data/quota/<date>.jsonl`（UTC 日界，与 usage 账本同形），重启不清零；进程内按主题串行
+
+**⚠️ 但主题是 access code，所以限制是「每部署」而不是「每学生」** —— 详见 `lib/server/generation-quota.ts` 头部。理由：**唯一不可伪造的东西是调用者用于认证的凭据**；`anonymous_id` cookie 是客户端可自造的，用它当主题就是「被限制者自己控制配额」。要给一个 30 人的班用，先调高 `GENERATION_DAILY_QUOTA`；真正的按学生切分要等账号（M1-6）。
+
+**实测**（预置 1 条准入 + `GENERATION_DAILY_QUOTA=1`，**零 LLM 花费**）：
+
+```
+Bearer POST → 403 QUOTA_EXHAUSTED
+  ratelimit-limit: 1 / ratelimit-remaining: 0 / ratelimit-reset: 73981 / retry-after: 73981
+  {"errorCode":"QUOTA_EXHAUSTED","error":"Daily quota exhausted", ...}
+配额文件行数仍为 1 → 被拒的请求不消耗配额（不会抢走别人的额度）
+```
+
+**为什么这个组合是一箭双雕**：能拿到 403 而不是 401，本身就证明 Bearer 穿过了闸门。
+
+> **注意**：`errorCode: QUOTA_EXHAUSTED` 是**新增**的（`api-response.ts`）。没有复用 `RATE_LIMITED`：那个目前是上游 429（"稍后重试"）的语义，而这个是本部署的日上限（"明天再来"）。混用会让客户端在重试无用时让用户重试。
+
+---
+
+### ✅ M1-2b · BYOK 策略：**允许**（2026-09-13 决定，不改码）
+
+如果客户端指定一个服务端**没有**配置的 provider（例如 `x-model: openai:gpt-5` 而服务端无 openai 条目），会落到 unmanaged 分支、用客户端自己的 key。
+
+**已决定：允许。** 学生产品里自带 key 的不是攻击者，是重度用户；也不是成本风险（他自己付钱）。**该决定不产生任何代码改动**，探针的 `byok-headers` 已改为按「已决定的行为」报告，不再列成 M1-2 待办。
+
+若以后要改为拒绝，需在 `resolveModel` 里加一条显式拒绝（形如现有那条 bedrock 门禁，`resolve-model.ts:106`）。
+
+定了这条，剩下的 M1 顺序就单纯是执行：**M1-5 usage 落库 → M1-4 生成服务端化 → M1-6 账号身份**。注意 **M1-3 与 M1-1 已经同批做完了**（原始理由是「配额要按调用者计数 → 需要 Bearer → Bearer 不存在」，拆开做会得到「按 cookie 计数、非浏览器客户端全部 401」的半成品）。
 
 ---
 
@@ -207,7 +257,7 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 | 项 | 为什么还没定 |
 |---|---|
-| **BYOK 是否允许** | M1-2b，见上。建议先允许 |
+| **BYOK 是否允许** | **已定：允许**（M1-2b，2026-09-13） |
 | **学生覆盖白板是否跨场景保持** | 每场景重置为跟随推荐，还是全程保持学生选择。见 ADR D6 |
 | **「老师推荐白板」在 UI 上怎么表现** | 至少能告知而不抢屏幕。建议：D 的分段控件上出现提示点，不自动切换 |
 | **usage 落库的表设计** | M1-5。现在写 `data/usage/*.jsonl` |
@@ -244,18 +294,53 @@ if (!fs.existsSync(filePath)) return {};               // 不存在则空
 
 ## 工作区状态
 
-**工作区干净。** M0 的全部产物已提交：
+**M0 产物已提交**，M1-1/M1-3 的代码在同一分支上（见 `git log`）：
 
 ```
 f9b4867 docs: add AGENTS.md pointing at the fork's design docs
 32d29a6 docs(ipad): record the iPad client decisions and the M0 spike findings
+2babf3f feat(spike): verify server-side model selection, fix two probe lies   ← M1-2a
 ```
 
-分支 `docs/ipad-m0-plan`。已入库：`design/`（四份文档）、`app/prototype/`、`app/spike/`、`components/prototype/`、`scripts/spike-api-contract.mjs`。
+分支 `docs/ipad-m0-plan`。`.env.local` **不入库**（gitignored，已确认）。所以 **M1-2a 的 `DEFAULT_MODEL` 只存在于本机**，任何新部署都必须重新设——这也是为什么它被标成**部署前置条件**。
 
-`.env.local` **不入库**（gitignored，已确认）。所以 **M1-2a 的 `DEFAULT_MODEL` 只存在于本机**，任何新部署都必须重新设。这也是为什么上面把它标成**部署前置条件**。
+### M1-1/M1-3 改了什么
 
-`data/` 下的生成产物（被 gitignore，不影响提交）：
+| 文件 | 改动 |
+|---|---|
+| `proxy.ts` | Bearer 分支（摘要比较） |
+| `lib/server/generation-quota.ts` | **新**：每日配额（278 行，含决策注释） |
+| `app/api/generate-classroom/route.ts` | 建 job 前消费配额 + 403 + `RateLimit-*` |
+| `lib/server/api-response.ts` | 新增 `QUOTA_EXHAUSTED` |
+| `.env.example` | 新增 `GENERATION_DAILY_QUOTA`（CONTRIBUTING 要求同步） |
+| `tests/server/generation-quota.test.ts` 等 3 个 | **新**：40 个测试 |
+
+### 全量测试套件的已知红色（**与本次改动无关，先别追**）
+
+`pnpm test` 在本机**不是全绿的**。已做**基线对照**（`git stash -u` 去掉本次改动后重跑同样的文件）：
+
+```
+基线（无本次改动）: 54 failed / 174 passed（5 个文件）
+含本次改动:          52 failed / 176 passed（同 5 个文件）
+```
+
+失败集合相同，数量差 2 是抖动（这些用例普遍带 5s 超时且对时序敏感，而跑的时候我还在同时开 dev server）。**本次改动没有新增任何失败。**
+
+具体是这 5 个文件（共 52 条）：
+
+| 文件 | 失败 / 总数 |
+|---|---|
+| `tests/runtime/chat-storage.test.ts` | 41 / 67 |
+| `tests/quiz/runtime.test.ts` | 4 / 27 |
+| `tests/workbench/workspace-rail-session-rename.test.ts` | 4 / 5 |
+| `tests/media/server-backed-media-orchestrator.test.ts` | 2 / 52 |
+| `tests/server/classroom-generation-retry.test.ts` | 1 / 8 |
+
+它们没有一个碰 proxy / 配额 / api-response / generate-classroom 路由。前两个的特征是「没有 Web Locks 时的跨标签页竞态」—— 无头 Chromium 里缺 API 的形状，倾向于支持「本地环境差异」而不是真 bug（**未确认**，本仓 CI 是否红未知）。
+
+另外，本次为验证 M1-1/M1-3 新写的 3 个测试文件（40 个用例）全绿。
+
+### `data/` 下的产物（被 gitignore）
 
 ```
 data/classrooms/-8ELN332vl.json    ← M0 真实生成的课堂；也是原型 fixture 的来源，别删
@@ -264,6 +349,7 @@ data/classrooms/yPLJNVIoHE.json    ← M1-2a 复测的最终产物（succeeded�
 data/classroom-jobs/F9D-ioK7JA.json (failed — 缺 DEFAULT_MODEL，正是 M1-2a 的证据，**保留**)
 data/classroom-jobs/*.json          (其余 succeeded)
 data/usage/2026-09.jsonl            (6 次 llm 调用，均 qwen:qwen3.7-plus)
+data/quota/<date>.jsonl             ← M1-3 的配额账本（验证后已清空；删它 = 手动词重置当日配额）
 ```
 
 > `F9D-ioK7JA.json` 是缺口存在的**唯一**运行时证据 —— 修好后就再也复现不出来了，别清理。

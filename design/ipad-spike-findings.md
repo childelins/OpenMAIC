@@ -32,11 +32,11 @@ node scripts/spike-api-contract.mjs --generate
 
 | # | 问题 | 结论 | 依据 |
 |---|---|---|---|
-| Q1 | `Authorization: Bearer <access-code>` 是否被接受？ | **❌ 完全没有实现** | 三臂对照实测 |
+| Q1 | `Authorization: Bearer <access-code>` 是否被接受？ | **❌ 完全没有实现** → **✅ M1-1 已实现**（2026-09-13） | 三臂对照实测 + 实测复测 |
 | Q2a | 服务端是否持有自己的 provider 凭据？ | **✅ 是**：列出 2 个 LLM（`anthropic`、`qwen`），**两个都有凭据** | `/api/server-providers` + 服务端进程环境交叉校验 |
 | Q2b | 解析是否仍接受客户端传入的凭据？ | **✅ 服务端托管的已忽略**（不是缺口） | `provider-config.ts:603` `resolveSectionApiKey` |
 | Q2c | 服务端能否在**零客户端模型参数**下生成？ | **❌ 默认不能；补 `DEFAULT_MODEL` 后可以** | 两次实测对照 |
-| Q3 | 外部调用者是否有配额 / 限流信号？ | **❌ 完全没有** | 无任何 quota 响应头；无 403 分支 |
+| Q3 | 外部调用者是否有配额 / 限流信号？ | **❌ 完全没有** → **✅ M1-3 已实现**（日计数 + 403 + `RateLimit-*`） | 无任何 quota 响应头 → 实测 403 |
 | Q4 | 生成产物落在数据库还是本地磁盘？ | **❌ 本地磁盘**（且 DB 明明可用） | `data/` 目录 + 代码定位 |
 | Q5 | iPad 的 `persist()` / 挂起窗口 / TTS 延迟 | **待真机实测** | `/spike/ipad` |
 
@@ -69,6 +69,17 @@ const cookie = request.cookies.get('openmaic_access');
 **这意味着：今天任何非浏览器客户端（iPad 原生壳、命令行、第三方集成）都拿不到访问权。** 文档描述的是托管版（open.maic.chat）的私有实现。
 
 → **M1-1**：在 `proxy.ts` 增加 Bearer 分支，让已写下的契约成真。
+
+> **✅ M1-1 已实现（2026-09-13）。** 同一组三臂对照重测：
+>
+> ```
+> Bearer（正确码）          → 200   ← 原来与匿名臂同为 401
+> Bearer（错一个字符）      → 401
+> 无任何凭据                → 401
+> cookie 臂                → 200   ← 未回归
+> ```
+>
+> 实现细节：比较走 **SHA-256 摘要后的 XOR 循环**，而不是 `===`。直接比字符串会泄露 access code 的长度，早退 `===` 会泄露「猜对了多少个前导字符」——那是一个可以逐字行走的 oracle。只接受原始 access code，**不接受 cookie 那种 `timestamp.signature` 签名令牌**（契约说的是 code），有测试钉住这个区别，避免以后“两个都收”变成意外。
 
 ---
 
@@ -243,6 +254,15 @@ b. 决定是否允许 unmanaged/BYOK provider。若不允许，需加一条显�
 **这是"学生能自己一句话生成课堂"这件事上最大的未设防开销口。** 好消息是契约形状已经写死了，M1-3 是照着实现，不是设计。
 
 → **M1-3**：实现文档已定义的配额语义（日计数 + 并发上限 + 403），并让 usage 落库以便按账号计费。
+
+> **✅ M1-3 已实现（2026-09-13）。** 新模块 `lib/server/generation-quota.ts`：默认 10 次/UTC 日（文档契约）、`GENERATION_DAILY_QUOTA` 可配、`0` = 关闭；`POST /api/generate-classroom` 在建 job 前消费配额；超限返回 `403` + `errorCode=QUOTA_EXHAUSTED` + `error="Daily quota exhausted"` + `Retry-After`；**每个响应**都带 `RateLimit-Limit/-Remaining/-Reset`。实测（预置 1 条准入 + limit=1，零 LLM 花费）：`403` + 四个头部，且配额文件行数不变——**被拒的请求不消耗配额**。
+>
+> **两条已知限制，均已写进代码注释而非隐式假设**：
+>
+> 1. **主题是 access code，所以是「每部署」而不是「每学生」**。理由：唯一不可伪造的是调用者用于认证的凭据；`anonymous_id` cookie 客户端可自造，用它当主题等于「被限制者自己控制配额」。所以 2026-09-13 的形态是：一个 30 人的班共享 10 次/日，跑班前必须调高 `GENERATION_DAILY_QUOTA`。按学生切分要等账号（M1-6，`subject` 已参数化）。
+> 2. **每进程一份计数**，N 个副本 = `N × limit`。与 fs job store 同类，随 M1-5 落库关闭。
+>
+> **另**：`QUOTA_EXHAUSTED` 是新增的 errorCode，没有复用已有的 `RATE_LIMITED`——后者现在是上游 429（“稍后重试”）的语义，混用会让客户端在重试无用时让用户重试。
 
 ---
 

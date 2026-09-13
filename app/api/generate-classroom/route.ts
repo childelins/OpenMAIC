@@ -5,6 +5,11 @@ import { type GenerateClassroomInput } from '@/lib/server/classroom-generation';
 import { runClassroomGenerationJob } from '@/lib/server/classroom-job-runner';
 import { createClassroomGenerationJob } from '@/lib/server/classroom-job-store';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
+import {
+  consumeGenerationQuota,
+  quotaHeaders,
+  secondsUntilReset,
+} from '@/lib/server/generation-quota';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('GenerateClassroom API');
@@ -40,6 +45,29 @@ export async function POST(req: NextRequest) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'Missing required field: requirement');
     }
 
+    // Spend cap, checked before the job exists so an exhausted caller cannot
+    // queue work that would have spent tokens. live-demo.md defines the contract
+    // this implements: "10 generations per day" and `403 Daily quota exhausted`.
+    // The subject choice and the admission-vs-success decision are argued in
+    // lib/server/generation-quota.ts.
+    const quota = await consumeGenerationQuota();
+    if (!quota.allowed) {
+      const response = apiError(
+        'QUOTA_EXHAUSTED',
+        403,
+        'Daily quota exhausted',
+        `This deployment allows ${quota.limit} classroom generations per UTC day, and the ` +
+          `limit resets at ${quota.resetsAt.toISOString()}.`,
+      );
+      for (const [name, value] of Object.entries(quotaHeaders(quota))) {
+        response.headers.set(name, value);
+      }
+      // Standard retry hint, alongside the RateLimit-* pair: a caller that
+      // understands only Retry-After should still learn when to come back.
+      response.headers.set('Retry-After', String(secondsUntilReset(quota)));
+      return response;
+    }
+
     const baseUrl = buildRequestOrigin(req);
     const jobId = nanoid(10);
     const job = await createClassroomGenerationJob(jobId, body);
@@ -47,7 +75,7 @@ export async function POST(req: NextRequest) {
 
     after(() => runClassroomGenerationJob(jobId, body, baseUrl));
 
-    return apiSuccess(
+    const response = apiSuccess(
       {
         jobId,
         status: job.status,
@@ -58,6 +86,10 @@ export async function POST(req: NextRequest) {
       },
       202,
     );
+    for (const [name, value] of Object.entries(quotaHeaders(quota))) {
+      response.headers.set(name, value);
+    }
+    return response;
   } catch (error) {
     log.error(
       `Classroom generation job creation failed [requirement="${requirementSnippet ?? 'unknown'}..."]:`,

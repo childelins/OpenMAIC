@@ -294,15 +294,20 @@ async function checkAccessGate() {
     'Is `Authorization: Bearer <access-code>` accepted by the access gate?',
     bearerWorks ? 'yes' : 'no',
     bearerWorks
-      ? `Bearer reached the route (HTTP ${statuses.bearer}).`
+      ? `Bearer reached the route (HTTP ${statuses.bearer}) while the anonymous arm answered ` +
+          `HTTP ${statuses.none}, so the two arms are now distinguishable — the documented credential ` +
+          'is worth presenting. Non-browser callers (the iPad shell, CLIs, integrations) can get in.'
       : `Bearer was rejected with HTTP ${statuses.bearer}` +
           (bearerEqualsAnonymous
             ? `, identical to the anonymous arm (HTTP ${statuses.none}) — the header is not read at all.`
             : '.') +
-          ' `proxy.ts` only reads the `openmaic_access` cookie, so the promise in ' +
+          ' `proxy.ts` reads only the `openmaic_access` cookie, so the promise in ' +
           'skills/openmaic/references/live-demo.md ("include Authorization: Bearer on all requests") ' +
           'is not implemented in this repository.',
-    'M1-1: add a Bearer arm to proxy.ts so the documented contract is real.',
+    // Only a FAILING Bearer arm is an M1-1 work item. Filing the healthy case as
+    // one put a solved item in the work-list under a legend that reads "yes" as
+    // "the problem is confirmed" — the probe reporting a fixed thing as broken.
+    bearerWorks ? null : 'M1-1',
   );
 
   record(
@@ -382,9 +387,10 @@ async function checkServerHeldKeys() {
       ' Presence is not validity: only a request proves a key works (see Q2c, which does send one).' +
       ` [resolved against: ${envScope}]`,
     usable.length > 0
-      ? 'M1-2: make the server IGNORE client-supplied x-api-key / x-provider-type in production, ' +
-          'so the fallback cannot be used to inject credentials.'
-      : 'M1-2: configure server-held keys first.',
+      ? null // Credentials are present, and "ignore client creds" is already the behavior for
+      : // managed providers (see byok-headers). Nothing is left to do here, so filing it
+        // as an M1-2 work item would report a finished thing as open.
+        'M1-2: configure server-held keys first.',
   );
 
   record(
@@ -413,14 +419,21 @@ async function checkServerHeldKeys() {
   record(
     'byok-headers',
     'Does resolution still honor client-supplied credentials?',
-    byokLeak ? 'yes' : 'info',
-    byokLeak
-      ? 'resolveModel reads x-api-key / x-base-url / x-provider-type from request headers ' +
-          '(lib/server/resolve-model.ts:176). SSRF on x-base-url IS guarded ' +
-          '(validateUrlForSSRF, resolve-model.ts:110), but credential injection is not gated by ' +
-          'deployment mode.'
-      : 'Static read of resolve-model.ts did not confirm header sourcing; treat M1-2 as unverified.',
-    'M1-2',
+    'info',
+    (byokLeak
+      ? 'Yes, for providers the server does NOT manage: resolveModel reads x-api-key / x-base-url / ' +
+        'x-provider-type from headers (lib/server/resolve-model.ts:176). That is deliberate. A ' +
+        'server-managed provider ignores the client entirely — its key and base URL are authoritative ' +
+        '(lib/server/provider-config.ts:603, resolve-model.ts:104,108) — so the client-supplied path ' +
+        'only applies to providers the operator never configured, where the caller pays. ' +
+        'SSRF on x-base-url is guarded either way (validateUrlForSSRF, resolve-model.ts:110). '
+      : 'Static read of resolve-model.ts did not confirm header sourcing; the client-supplied path is ' +
+        'unverified. ') +
+      'BYOK/unmanaged providers were decided ALLOWED (2026-09-13, M1-2b): a heavy user bringing their ' +
+      'own key is a customer, not an attacker, and it is not a cost risk because they pay. So this is ' +
+      'documented behavior, not a work item — and a deployment that later wants it refused needs an ' +
+      'explicit rejection in resolveModel, mirroring the Bedrock gate at resolve-model.ts:106.',
+    null,
   );
 }
 
@@ -540,9 +553,13 @@ async function fetchServerProviderLeak() {
 async function checkQuota() {
   section('Q3 — is there any quota or rate-limit signal for an external caller?');
 
-  // Look for the documented quota response on the generation endpoint. A cheap
-  // probe: submit nothing and read the error, then inspect headers for any
-  // quota accounting. This does not spend an LLM call.
+  // Submit nothing and read the error. Free, and it separates two things that
+  // look alike from outside: a request rejected for being malformed, and a
+  // request rejected for exceeding the day's allowance. The malformed one is
+  // expected to carry NO quota headers — the quota is consumed only on admitted
+  // work (lib/server/generation-quota.ts), so a caller that never gets as far as
+  // spending anything has nothing to be rate-limited by. The generation arm
+  // below observes the headers on a request that does reach the quota.
   const response = await request('/api/generate-classroom', {
     method: 'POST',
     auth: 'cookie',
@@ -553,29 +570,66 @@ async function checkQuota() {
   const quotaHeaders = [...response.headers.entries()].filter(([key]) =>
     /rate|quota|limit|retry-after|x-.*remaining/i.test(key),
   );
+  const exhausted = response.status === 403 || json?.errorCode === 'QUOTA_EXHAUSTED';
 
   record(
     'quota-headers',
-    'Does the generation endpoint expose rate-limit / quota headers?',
-    quotaHeaders.length > 0 ? 'yes' : 'no',
+    'Does a generation response carry rate-limit / quota headers?',
+    quotaHeaders.length > 0 ? 'yes' : response.status === 400 ? 'info' : 'no',
     quotaHeaders.length > 0
-      ? JSON.stringify(Object.fromEntries(quotaHeaders))
-      : 'No RateLimit-*, Retry-After, or X-*-Remaining headers on the response.',
-    'M1-3',
+      ? `${JSON.stringify(Object.fromEntries(quotaHeaders))} on a HTTP ${response.status} validation error.`
+      : response.status === 400
+        ? `HTTP 400 (errorCode=${json?.errorCode ?? 'n/a'}) with no quota headers, which is expected: a ` +
+          'request rejected as malformed never reaches the quota. Re-run with --generate to observe the ' +
+          'headers on a request that does.'
+        : `No RateLimit-*, Retry-After, or X-*-Remaining headers on a HTTP ${response.status} response.`,
+    // The work item is the absence of a ceiling, which is a fact about the code,
+    // not about this one response. `quota-wired` below owns it.
+    null,
   );
 
   record(
     'quota-status',
-    'Is there a documented 403 "Daily quota exhausted" path?',
-    response.status === 403 ? 'yes' : 'no',
-    `Empty-body POST answered HTTP ${response.status} ` +
-      `(errorCode=${json?.errorCode ?? 'n/a'}). ` +
-      'skills/openmaic/references/live-demo.md documents "10 generations per day" and a 403, ' +
-      'but no counter, limit, or 403 arm exists anywhere in this repository — it is a hosted-edition ' +
-      'feature, not an open-source one. The contract shape is already written down, so M1-3 is a ' +
-      'matter of implementing to spec rather than designing.',
-    'M1-3: implement the documented quota semantics (daily counter + concurrency + 403).',
+    'Is the documented 403 "Daily quota exhausted" path reachable?',
+    exhausted ? 'yes' : 'info',
+    exhausted
+      ? `HTTP 403 with errorCode=QUOTA_EXHAUSTED on a request that spent nothing, so the ceiling the ` +
+          'skill docs promise ("10 generations per day") is enforced before any LLM call. Confirm the ' +
+          'limit and subject in lib/server/generation-quota.ts: the subject is the access code, so this ' +
+          'is a per-DEPLOYMENT ceiling until accounts exist (M1-6).'
+      : `A malformed POST answers HTTP ${response.status} (errorCode=${json?.errorCode ?? 'n/a'}); the ` +
+          'quota is only consulted after validation, so this response says nothing either way. Run with ' +
+          '--generate to reach it, or exhaust GENERATION_DAILY_QUOTA deliberately (see ' +
+          'GENERATION_DAILY_QUOTA in .env.example).',
+    null,
   );
+
+  // Static corroboration, the same shape as `fetchServerProviderLeak`: observing
+  // the live path needs a spent allowance (or a spend), so the code is the one
+  // always-available piece of evidence that the ceiling exists at all.
+  const wired = quotaIsWired();
+  record(
+    'quota-wired',
+    'Is the daily ceiling wired into the generation route?',
+    wired ? 'yes' : 'no',
+    wired
+      ? 'POST /api/generate-classroom consumes the quota before creating the job and answers the ' +
+          'documented 403 (app/api/generate-classroom/route.ts, lib/server/generation-quota.ts). The ' +
+          'counter is fs-backed under data/quota/ so it survives a restart. Known limit: it is ' +
+          'per-instance, so N replicas allow N × the limit until M1-5 moves it into the database.'
+      : 'The generation route does not consult lib/server/generation-quota.ts, so one caller can spend ' +
+          "without bound on the deployment's provider keys.",
+    wired ? null : 'M1-3',
+  );
+}
+
+/** Static corroboration for M1-3 — see its call site for why this one is static. */
+function quotaIsWired() {
+  const routeFile = path.join(ROOT, 'app', 'api', 'generate-classroom', 'route.ts');
+  const moduleFile = path.join(ROOT, 'lib', 'server', 'generation-quota.ts');
+  if (!existsSync(routeFile) || !existsSync(moduleFile)) return false;
+  const route = readFileSync(routeFile, 'utf8');
+  return /consumeGenerationQuota/.test(route) && /QUOTA_EXHAUSTED/.test(route);
 }
 
 async function checkJobDurability() {
@@ -651,6 +705,45 @@ async function runGenerationProbe() {
     },
   });
   const { json } = await readJson(submit);
+
+  // The one response where the quota headers can actually be observed, because
+  // this is the one request that reaches the quota: a 202 was admitted and
+  // carries the remaining allowance, a 403 means the day's ceiling is spent.
+  const quotaHeaders = Object.fromEntries(
+    [...submit.headers.entries()].filter(([key]) => /^ratelimit-|^retry-after$/i.test(key)),
+  );
+  const quotaExhausted = submit.status === 403 || json?.errorCode === 'QUOTA_EXHAUSTED';
+  record(
+    'generate-quota-headers',
+    'Does a generation response carry the quota signal a client needs?',
+    quotaExhausted || Object.keys(quotaHeaders).length > 0 ? 'yes' : 'no',
+    quotaExhausted
+      ? `HTTP 403 QUOTA_EXHAUSTED with ${JSON.stringify(quotaHeaders)}. The ceiling is enforced ` +
+          'before any LLM call and the caller is told when to come back.'
+      : Object.keys(quotaHeaders).length > 0
+        ? `${JSON.stringify(quotaHeaders)} on the accepted job, so a client can see the ` +
+          'allowance before hitting it.'
+        : `HTTP ${submit.status} with no rate-limit headers (set GENERATION_DAILY_QUOTA=0 to disable ` +
+          'enforcement, which also stops the headers being advertised — that is the intent).',
+    quotaExhausted || Object.keys(quotaHeaders).length > 0 ? null : 'M1-3',
+  );
+
+  if (quotaExhausted) {
+    // Not a failure: this is the documented 403 arriving exactly as specified,
+    // which the M0 probe could not produce because the path did not exist. It is
+    // reported separately so an exhausted quota is never mistaken for a broken
+    // server — the mistake this probe has already made twice.
+    record(
+      'generate-submit',
+      'Can an external caller submit a generation job?',
+      'info',
+      `HTTP 403 QUOTA_EXHAUSTED — the daily ceiling is spent, so no job was admitted and nothing was ` +
+        'spent. This is the contract from live-demo.md working, not a server fault. Raise ' +
+        'GENERATION_DAILY_QUOTA or clear data/quota/<today>.jsonl to continue.',
+      null,
+    );
+    return;
+  }
 
   if (submit.status !== 202 || !json?.jobId) {
     record(
