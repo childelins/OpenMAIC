@@ -529,9 +529,16 @@ export function consumePiWhiteboardEvent(
     void refreshWhiteboardRuntimeProjection(data.stageId, data.lastSeq);
     return;
   }
-  const canvas = useCanvasStore.getState();
-  if (canvas.whiteboardManualVisibilityRevision !== data.manualVisibilityRevision) return;
-  canvas.setWhiteboardOpen(data.kind === 'open');
+  // The agent recommends; it does not move the student's screen.
+  //
+  // The revision comparison that used to gate this is gone rather than
+  // rewritten: it existed to stop a stale in-flight `open` from overwriting a
+  // hand-flip, and with the view write removed there is nothing left for it to
+  // protect. Manual intent now wins structurally, and stronger — it does not
+  // lapse at the next request. Keeping the gate would only have meant silently
+  // swallowing the recommendation, i.e. suppressing the very hint the student
+  // needs in the case where they have already taken over.
+  useCanvasStore.getState().setWhiteboardRecommendedOpen(data.kind === 'open');
 }
 
 export function useChatSessions(options: UseChatSessionsOptions = {}) {

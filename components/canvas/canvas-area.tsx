@@ -40,6 +40,7 @@ export function CanvasArea({
   isSoftClosing,
   softCloseDeadline,
   whiteboardOpen,
+  whiteboardRecommendedOpen,
   sidebarCollapsed,
   chatCollapsed,
   onToggleSidebar,
@@ -285,6 +286,7 @@ export function CanvasArea({
           isSoftClosing={isSoftClosing}
           softCloseDeadline={softCloseDeadline}
           whiteboardOpen={whiteboardOpen}
+          whiteboardRecommendedOpen={whiteboardRecommendedOpen}
           sidebarCollapsed={sidebarCollapsed}
           chatCollapsed={chatCollapsed}
           onToggleSidebar={onToggleSidebar}

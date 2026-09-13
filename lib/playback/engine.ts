@@ -401,8 +401,10 @@ export class PlaybackEngine {
     this.actionEngine.clearEffects();
     this.currentTopicState = 'closed';
 
-    // Close whiteboard if it was open during the discussion
-    useCanvasStore.getState().setWhiteboardOpen(false);
+    // Close whiteboard if it was open during the discussion. A recommendation:
+    // ending a discussion returns the LESSON to the lecture, and a student who
+    // deliberately stayed on the board is not stood up by it.
+    useCanvasStore.getState().setWhiteboardRecommendedOpen(false);
 
     // Restore the interrupted lecture cursor before notifying consumers. The
     // callback may inspect isExhausted() to decide whether playback completed.
@@ -429,7 +431,7 @@ export class PlaybackEngine {
 
     this.invalidatePlaybackGeneration();
     this.actionEngine.clearEffects();
-    useCanvasStore.getState().setWhiteboardOpen(false);
+    useCanvasStore.getState().setWhiteboardRecommendedOpen(false);
     this.currentTopicState = 'closed';
     this.currentTrigger = null;
     this.restoreSavedLectureState();

@@ -29,8 +29,14 @@ vi.mock('@/lib/api/stage-api', () => ({
 
 vi.mock('@/lib/store/canvas', () => ({
   useCanvasStore: {
+    // These tests draw onto an already-open board, so `ensureWhiteboardOpen`
+    // must no-op and the draw must not pay the open animation. That gate now
+    // asks the RECOMMENDATION rather than the view: the lesson's intent decides
+    // whether the beat is owed, not whichever surface a student happens to be
+    // looking at.
     getState: () => ({
       whiteboardOpen: true,
+      whiteboardRecommendedOpen: true,
     }),
   },
 }));

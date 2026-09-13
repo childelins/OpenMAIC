@@ -108,9 +108,12 @@ vi.mock('@/lib/store/canvas', () => ({
   useCanvasStore: {
     use: {
       whiteboardOpen: () => false,
+      // The whiteboard surface is two states, not one; the view is the student's
+      // and the recommendation is the lesson's. Both are read here.
+      whiteboardRecommendedOpen: () => false,
       setWhiteboardOpenManually: () => vi.fn(),
     },
-    getState: () => ({ whiteboardOpen: false }),
+    getState: () => ({ whiteboardOpen: false, whiteboardRecommendedOpen: false }),
   },
 }));
 

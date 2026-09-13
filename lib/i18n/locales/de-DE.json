@@ -669,6 +669,7 @@
     "open": "Whiteboard öffnen",
     "clear": "Whiteboard leeren",
     "minimize": "Whiteboard minimieren",
+    "recommended": "Lektion ist zur Tafel gewechselt – zum Folgen tippen",
     "ready": "Das Whiteboard ist bereit",
     "readyHint": "Elemente erscheinen hier, wenn die KI sie hinzufügt",
     "clearSuccess": "Whiteboard erfolgreich geleert",

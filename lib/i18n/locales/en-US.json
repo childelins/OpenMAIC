@@ -669,6 +669,7 @@
     "open": "Open Whiteboard",
     "clear": "Clear Whiteboard",
     "minimize": "Minimize Whiteboard",
+    "recommended": "Lesson moved to the whiteboard — tap to follow",
     "ready": "Whiteboard is ready",
     "readyHint": "Elements will appear here when added by AI",
     "clearSuccess": "Whiteboard cleared successfully",

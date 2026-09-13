@@ -116,7 +116,34 @@ interface CanvasState {
   playingVideoElementId: string; // Video element currently playing
 
   // ===== Whiteboard =====
-  whiteboardOpen: boolean; // Whether whiteboard is open
+  /**
+   * The student's actual view. Only the student moves this: directly via
+   * `setWhiteboardOpenManually`, or implicitly while they are still following
+   * the recommendation. The playback engine and teaching agents must never
+   * write it — see `whiteboardRecommendedOpen`.
+   */
+  whiteboardOpen: boolean;
+  /**
+   * What the lesson is asking for: the authored `wb_open` / `wb_close` beats and
+   * the teaching agent's `wb_open` / `wb_close` tools. A recommendation is not a
+   * screen — it only moves the view while the student follows it, and otherwise
+   * shows up as a hint on the whiteboard control.
+   *
+   * Kept separate from `whiteboardOpen` because the two answer different
+   * questions. Collapsing them is what let a teacher's flip drag a student off
+   * the slide (design/adr-0001-ipad-client-and-server-api.md, D6).
+   */
+  whiteboardRecommendedOpen: boolean;
+  /**
+   * The hinge between the two. True until the student's first manual toggle,
+   * then false for the rest of the session — so `whiteboardRecommendedOpen`
+   * keeps being recorded but stops moving the view.
+   *
+   * Deliberately survives a scene change (nothing on that path touches this
+   * store) and deliberately does NOT survive `resetCanvasState`, which is the
+   * course-switch path: a hand-flip belongs to the course it was made in.
+   */
+  whiteboardFollowsRecommendation: boolean;
   whiteboardClearing: boolean; // Whiteboard clear animation in progress
   whiteboardManualVisibilityRevision: number;
   runtimeWhiteboardProjection: {
@@ -176,7 +203,14 @@ interface CanvasState {
   pauseVideo: () => void;
 
   // ----- Whiteboard -----
-  setWhiteboardOpen: (open: boolean) => void;
+  /**
+   * Set the lesson's intent. Moves the view only while the student follows it.
+   *
+   * There is deliberately no `setWhiteboardOpen`: every writer has to say which
+   * of the two states it means, because the one that silently wrote both is
+   * what made the student's screen the engine's to move.
+   */
+  setWhiteboardRecommendedOpen: (open: boolean) => void;
   setWhiteboardOpenManually: (open: boolean) => void;
   setWhiteboardClearing: (clearing: boolean) => void;
   beginRuntimeWhiteboardProjection: (stageId: string) => number;
@@ -258,6 +292,8 @@ const initialState = {
 
   // Whiteboard
   whiteboardOpen: false,
+  whiteboardRecommendedOpen: false,
+  whiteboardFollowsRecommendation: true,
   whiteboardClearing: false,
   whiteboardManualVisibilityRevision: 0,
   runtimeWhiteboardProjection: null,
@@ -374,10 +410,22 @@ const useCanvasStoreBase = create<CanvasState>((set, get) => ({
 
   // ===== Whiteboard Actions =====
 
-  setWhiteboardOpen: (open) => set({ whiteboardOpen: open }),
+  setWhiteboardRecommendedOpen: (open) =>
+    set((state) => ({
+      whiteboardRecommendedOpen: open,
+      // The one place the recommendation reaches the screen. `whiteboardOpen`
+      // is omitted entirely once the student has taken over, so a recommendation
+      // can never re-acquire a view they set by hand.
+      ...(state.whiteboardFollowsRecommendation ? { whiteboardOpen: open } : {}),
+    })),
   setWhiteboardOpenManually: (open) =>
     set((state) => ({
       whiteboardOpen: open,
+      // Latches for the session. Not derived from a comparison against
+      // `whiteboardRecommendedOpen`: a student who deliberately flips TO the
+      // value the lesson already wanted has still made a choice, and must not
+      // be silently re-attached on the lesson's next flip.
+      whiteboardFollowsRecommendation: false,
       whiteboardManualVisibilityRevision: state.whiteboardManualVisibilityRevision + 1,
     })),
   setWhiteboardClearing: (clearing) => set({ whiteboardClearing: clearing }),

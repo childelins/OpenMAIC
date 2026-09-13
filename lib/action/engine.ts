@@ -296,7 +296,11 @@ export class ActionEngine {
   resetPlaybackVisualState(): void {
     this.clearEffects();
     useCanvasStore.getState().pauseVideo();
-    useCanvasStore.getState().setWhiteboardOpen(false);
+    // The RECOMMENDATION, not the view. This runs before a jump replays the
+    // whiteboard beats in the skipped prefix, so the lesson's intent has to
+    // rewind for the replay to re-derive it — but a student who flipped by hand
+    // keeps their screen through a jump they asked for.
+    useCanvasStore.getState().setWhiteboardRecommendedOpen(false);
     useCanvasStore.getState().setWhiteboardClearing(false);
     const wb = this.stageAPI.whiteboard.get();
     if (wb.success && wb.data) {
@@ -441,7 +445,16 @@ export class ActionEngine {
 
   /** Auto-open the whiteboard if it's not already open */
   private async ensureWhiteboardOpen(options: ActionExecutionOptions = {}): Promise<void> {
-    if (!useCanvasStore.getState().whiteboardOpen) {
+    // Gated on the RECOMMENDATION rather than on `whiteboardOpen`. Two reasons,
+    // and the second is the one that bites:
+    //
+    //  1. A draw beat must not drag back a student who flipped to the slide —
+    //     writing to a hidden board is fine, and always was (the Pi tools say
+    //     so explicitly: closed visibility never blocks durable drawing).
+    //  2. Pacing. Gating on the view made the open animation, and therefore the
+    //     action timeline, depend on a student's UI choice. Gating on the
+    //     lesson's own intent makes a scene take the same time for everyone.
+    if (!useCanvasStore.getState().whiteboardRecommendedOpen) {
       await this.executeWbOpen(options);
     }
   }
@@ -449,7 +462,7 @@ export class ActionEngine {
   private async executeWbOpen(options: ActionExecutionOptions = {}): Promise<void> {
     // Ensure a whiteboard exists
     this.stageAPI.whiteboard.get();
-    useCanvasStore.getState().setWhiteboardOpen(true);
+    useCanvasStore.getState().setWhiteboardRecommendedOpen(true);
     if (options.silent) return;
     // Wait for open animation to complete (slow spring: stiffness 120, damping 18, mass 1.2)
     await delay(WB_OPEN_MS);
@@ -851,7 +864,7 @@ export class ActionEngine {
   }
 
   private async executeWbClose(options: ActionExecutionOptions = {}): Promise<void> {
-    useCanvasStore.getState().setWhiteboardOpen(false);
+    useCanvasStore.getState().setWhiteboardRecommendedOpen(false);
     if (options.silent) return;
     // Wait for close animation (500ms ease-out tween)
     await delay(WB_CLOSE_MS);

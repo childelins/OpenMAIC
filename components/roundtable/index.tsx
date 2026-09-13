@@ -86,6 +86,8 @@ interface RoundtableProps {
   readonly currentSceneIndex?: number;
   readonly scenesCount?: number;
   readonly whiteboardOpen?: boolean;
+  /** See `CanvasToolbarProps.whiteboardRecommendedOpen`. */
+  readonly whiteboardRecommendedOpen?: boolean;
   readonly sidebarCollapsed?: boolean;
   readonly chatCollapsed?: boolean;
   readonly onToggleSidebar?: () => void;
@@ -188,6 +190,7 @@ export function Roundtable({
   currentSceneIndex = 0,
   scenesCount = 1,
   whiteboardOpen = false,
+  whiteboardRecommendedOpen = false,
   sidebarCollapsed,
   chatCollapsed,
   onToggleSidebar,
@@ -681,6 +684,7 @@ export function Roundtable({
       isSoftClosing={isSoftClosing}
       softCloseDeadline={softCloseDeadline}
       whiteboardOpen={whiteboardOpen}
+      whiteboardRecommendedOpen={whiteboardRecommendedOpen}
       sidebarCollapsed={sidebarCollapsed}
       chatCollapsed={chatCollapsed}
       onToggleSidebar={onToggleSidebar}

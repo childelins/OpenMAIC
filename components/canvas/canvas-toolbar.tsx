@@ -31,6 +31,13 @@ export interface CanvasToolbarProps {
   readonly isSoftClosing?: boolean;
   readonly softCloseDeadline?: number;
   readonly whiteboardOpen: boolean;
+  /**
+   * The lesson is asking for the whiteboard. Whether that is worth telling the
+   * student about is derived here rather than passed in — it is a fact about
+   * the relationship between this and `whiteboardOpen`, and callers that thread
+   * one through would only have another place to get it wrong.
+   */
+  readonly whiteboardRecommendedOpen?: boolean;
   readonly sidebarCollapsed?: boolean;
   readonly chatCollapsed?: boolean;
   readonly onToggleSidebar?: () => void;
@@ -97,6 +104,7 @@ export function CanvasToolbar({
   isSoftClosing,
   softCloseDeadline,
   whiteboardOpen,
+  whiteboardRecommendedOpen = false,
   sidebarCollapsed,
   chatCollapsed,
   onToggleSidebar,
@@ -134,6 +142,12 @@ export function CanvasToolbar({
   const whiteboardElementCount = useStageStore(
     (s) => s.stage?.whiteboard?.[0]?.elements?.length || 0,
   );
+
+  // The lesson wants the board and the student is looking elsewhere — i.e. they
+  // flipped away by hand. A student who is still following never sees this,
+  // because following means the view already moved with the recommendation, so
+  // the two states are equal and there is nothing to say.
+  const whiteboardRecommendationPending = whiteboardRecommendedOpen && !whiteboardOpen;
 
   // Volume slider hover state
   const [volumeHover, setVolumeHover] = useState(false);
@@ -415,15 +429,33 @@ export function CanvasToolbar({
             className={cn(
               ctrlBtn,
               'w-6 h-6',
-              whiteboardOpen
+              whiteboardOpen || whiteboardRecommendationPending
                 ? 'text-violet-600 dark:text-violet-400'
                 : 'text-gray-500 dark:text-gray-400',
             )}
-            title={whiteboardOpen ? t('whiteboard.minimize') : t('whiteboard.open')}
+            title={
+              whiteboardOpen
+                ? t('whiteboard.minimize')
+                : whiteboardRecommendationPending
+                  ? t('whiteboard.recommended')
+                  : t('whiteboard.open')
+            }
           >
             <PencilLine className="w-3.5 h-3.5" />
-            {!whiteboardOpen && whiteboardElementCount > 0 && (
-              <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-violet-500 dark:bg-violet-400 rounded-full" />
+            {whiteboardRecommendationPending ? (
+              // The lesson has moved to the whiteboard. This is a hint, never a
+              // switch: the student keeps whatever screen they chose. It takes
+              // the slot of the content dot below rather than stacking with it,
+              // because this is the one of the two that is actionable.
+              <span
+                data-testid="whiteboard-recommendation-dot"
+                className="absolute -top-0.5 -right-0.5 w-2 h-2 animate-pulse rounded-full bg-violet-500 ring-2 ring-white dark:ring-gray-900"
+              />
+            ) : (
+              !whiteboardOpen &&
+              whiteboardElementCount > 0 && (
+                <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-violet-500 dark:bg-violet-400 rounded-full" />
+              )
             )}
           </button>
 

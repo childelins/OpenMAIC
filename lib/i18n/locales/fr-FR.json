@@ -669,6 +669,7 @@
     "open": "Ouvrir le tableau blanc",
     "clear": "Effacer le tableau blanc",
     "minimize": "Réduire le tableau blanc",
+    "recommended": "Le cours est passé au tableau — appuyez pour suivre",
     "ready": "Le tableau blanc est prêt",
     "readyHint": "Les éléments ajoutés par l’IA apparaîtront ici",
     "clearSuccess": "Tableau blanc effacé",

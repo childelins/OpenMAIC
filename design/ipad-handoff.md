@@ -13,7 +13,7 @@
 | 已决定 | 课堂外壳用原型变体 **D**（双栏 + 垂直翻转）；白板可见性**学生自主**，老师翻只是推荐（ADR D6/D7） |
 | 已实测 | M1-1/M1-3/M1-5 已实现，只剩 M1-4（生成落本地磁盘）与 M1-6（账号身份） | 见 findings |
 | **下一步** | **M1-4**：生成服务端化（job 状态搬进 DB + 复用 agent-runtime 的 lease）。**它现在是最后一个已知硬缺口**，也是 iPad 长任务体验的前提 |
-| **已开工** | **M3 iPad 页面实现**（原型 D 落地）。M3-1 可安装性底座已完成：`app/manifest.ts` + `public/icons/` + `viewport-fit=cover` + 两处 `h-screen`→`dvh`。计划、侦察结论与待定三条见下方「M3」一节 |
+| **已开工** | **M3 iPad 页面实现**（原型 D 落地）。M3-1 可安装性底座 ✅、**M3-2 白板两态 ✅**（学生自主，老师翻只是提示点），下一步 **M3-3 竖屏外壳**。计划与侦察结论见下方「M3」一节 |
 | 已完成 | **M1-2a ✅** 服务端选模型；**M1-2b ✅** BYOK 定为**允许**（决策，不改码） |
 | 已完成 | **M1-1 ✅** `proxy.ts` Bearer 分支；**M1-3 ✅** 每日配额 + `403 Daily quota exhausted` + `RateLimit-*` 头 |
 | 已完成 | **M1-5 ✅** usage 账本与配额计数器落 Postgres（`DATABASE_URL` 有则用库，无则保留文件） |
@@ -332,20 +332,32 @@ M3 的「可安装性」工作量比预想小得多，理由是 WebKit 自己改
 | 序 | 阶段 | 内容 | 为什么在这个位置 |
 |---|---|---|---|
 | **M3-1** | **可安装性底座** ✅ | 上表三行 | 已完。A2HS 是硬性产品要求（存储豁免），且真机自检页 `/spike/ipad` 要它 |
-| **M3-2** | **白板两态** | `lib/store/canvas.ts` 加推荐态；`lib/action/engine.ts` 改写入推荐而非视图；`[课件\|白板]` 分段控件 + 提示点 | 外壳的分段控件就是这两态的渲染面；先把状态做对，UI 才不是假的。ADR 说它「比 UI 措辞重要得多」 |
+| **M3-2** | **白板两态** ✅ | 见下方「M3-2 已落地」 | 已完。外壳的分段控件就是这两态的渲染面；先把状态做对，UI 才不是假的 |
 | **M3-3** | **iPad 外壳** | 竖屏：舞台 + 底部标签栏 + 常驻播放坞；横屏：D 的双栏（舞台 + 21rem 侧栏，场景/成员/讨论堆叠） | 需要 M3-2 的状态、也需要 M3-1 的 safe-area |
 
 **范围提示**：横屏双栏实际上**已经存在** —— 今天的布局就是 `SceneSidebar(220px) | 主区 | ChatArea(340px)`。真正缺的是**竖屏**：768px 宽下 220+340 = 560px 的 chrome 只给舞台留 208px。所以 M3-3 的主要工作量是竖屏重排，不是重造横屏。
 
-### 落地时必须定下的三件事（ADR D6 要求，尚未定）
+### ✅ M3-2 · 白板两态（已完成，2026-09-13）
 
-| # | 问题 | 建议默认 |
+**三条待定项已按建议定下**（产品负责人确认）：学生的覆盖**跨场景保持**（会话内）、推荐表现为**提示点且不自动切换**、未做选择时**默认跟随推荐**。
+
+状态模型（`lib/store/canvas.ts`）：
+
+| 字段 | 含义 | 谁写 |
 |---|---|---|
-| 1 | 学生的覆盖**是否跨场景保持**？ | **保持**（会话内）—— `whiteboardManualVisibilityRevision` 已经活过 `resetCanvasState`，每场景重置会让提示点反复骚扰学生 |
-| 2 | 「推荐」在 UI 上怎么表现？ | 分段控件 `[白板]` 一侧的**提示点**，不自动切换（ADR 原话建议） |
-| 3 | 学生没做选择时默认跟随推荐吗？ | **跟随推荐**（ADR 原话建议，也与今天行为一致） |
+| `whiteboardRecommendedOpen` | 课程的意图 | 播放引擎、教学 agent |
+| `whiteboardOpen` | 学生的实际视图 | **只有学生** |
+| `whiteboardFollowsRecommendation` | 铰链；首次手动切换后永久为 false | 只有学生 |
 
-**这三条未定之前 M3-2 不应动核心写入路径。**
+`setWhiteboardOpen` 被**删除**而不是改语义：每个写者现在必须说清自己写的是哪一个。全仓只 6 处调用，均由 `tsc` 找出并逐一定性。
+
+**一个反直觉的连带后果**：原来 `use-chat-sessions.ts:533` 那道 `whiteboardManualVisibilityRevision` 门控被**删掉**了，而不是保留。它存在的唯一目的是拦住一个过期的 in-flight `open` 覆盖学生的手动选择 —— 而视图写入没了之后，它没有任何东西可保护。手动意图现在在结构上获胜，而且更强（不会在下一次请求时失效）。保留它反而只会静默吞掉推荐，也就是**压掉学生最需要看到提示点的那种情况**。
+
+**顺带修了一个既有的计时缺陷**：`ensureWhiteboardOpen` 原来以 `whiteboardOpen`（视图）为门槛，于是**一个场景的播放时长取决于学生的 UI 选择**。现在以推荐态为门槛，同一节课对每个人时长一致。
+
+新增测试 17 个（全绿）：`tests/store/canvas-whiteboard-visibility.test.ts`(7)、`tests/action/whiteboard-recommendation.test.ts`(5)、`tests/components/canvas/canvas-toolbar-whiteboard-hint.test.ts`(5)，并扩写了 `tests/lib/chat/use-chat-sessions.test.ts` 的 agent 路径。两个 mock 因 `setWhiteboardOpen` 消失而需补桩（`engine-latex-fallback`、`playback-chrome-root-element-reference-owner`）—— 属于「改对了」的更新。
+
+**提示点暂时挂在既有工具栏按钮上**（`components/canvas/canvas-toolbar.tsx`），因为它与那枚「白板有内容但你不在看」的内容点**争同一个位置**，必须一起决定优先级：推荐点优先（它是两个里可点击的那个）。M3-3 的分段控件会接管它，状态不用再改。
 
 ### 不在 M3 范围内（已单独记录）
 

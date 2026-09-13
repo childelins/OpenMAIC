@@ -669,6 +669,7 @@
     "open": "Abrir Quadro",
     "clear": "Limpar Quadro",
     "minimize": "Minimizar Quadro",
+    "recommended": "A aula passou para o quadro — toque para acompanhar",
     "ready": "O quadro está pronto",
     "readyHint": "Os elementos aparecerão aqui quando adicionados pela IA",
     "clearSuccess": "Quadro limpo com sucesso",

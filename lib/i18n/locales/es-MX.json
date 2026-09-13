@@ -669,6 +669,7 @@
     "open": "Abrir pizarrón",
     "clear": "Limpiar pizarrón",
     "minimize": "Minimizar pizarrón",
+    "recommended": "La lección pasó al pizarrón: toca para seguirla",
     "ready": "El pizarrón está listo",
     "readyHint": "Los elementos aparecerán aquí cuando la IA los agregue",
     "clearSuccess": "El pizarrón se limpió correctamente",

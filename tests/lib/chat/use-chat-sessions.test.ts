@@ -575,10 +575,51 @@ describe('Pi Native whiteboard Browser events', () => {
     useStageStore.setState({ stage: { id: 'stage-1' } as never });
     useCanvasStore.setState({
       whiteboardOpen: false,
+      whiteboardRecommendedOpen: false,
+      whiteboardFollowsRecommendation: true,
       whiteboardManualVisibilityRevision: 2,
       runtimeWhiteboardProjection: null,
       runtimeWhiteboardProjectionGeneration: 0,
     });
+  });
+
+  it('moves the view for an agent open only while the student is following', () => {
+    consumePiWhiteboardEvent(
+      { kind: 'open', stageId: 'stage-1', manualVisibilityRevision: 2 },
+      new AbortController().signal,
+    );
+
+    expect(useCanvasStore.getState().whiteboardOpen).toBe(true);
+    expect(useCanvasStore.getState().whiteboardRecommendedOpen).toBe(true);
+  });
+
+  it('records the recommendation without moving a student who has taken over', () => {
+    // The student is looking at the slide by choice.
+    useCanvasStore.getState().setWhiteboardOpenManually(false);
+
+    consumePiWhiteboardEvent(
+      { kind: 'open', stageId: 'stage-1', manualVisibilityRevision: 2 },
+      new AbortController().signal,
+    );
+
+    // The screen is theirs...
+    expect(useCanvasStore.getState().whiteboardOpen).toBe(false);
+    // ...and the recommendation is still recorded, because that is what raises
+    // the hint telling them the lesson has moved to the whiteboard. Dropping a
+    // stale-revision event here would have swallowed exactly that.
+    expect(useCanvasStore.getState().whiteboardRecommendedOpen).toBe(true);
+  });
+
+  it('leaves a student-opened board alone when the agent closes it', () => {
+    useCanvasStore.getState().setWhiteboardOpenManually(true);
+
+    consumePiWhiteboardEvent(
+      { kind: 'close', stageId: 'stage-1', manualVisibilityRevision: 2 },
+      new AbortController().signal,
+    );
+
+    expect(useCanvasStore.getState().whiteboardOpen).toBe(true);
+    expect(useCanvasStore.getState().whiteboardRecommendedOpen).toBe(false);
   });
 
   it('applies UI-only effects only to the current Stage and preserves later manual intent', () => {

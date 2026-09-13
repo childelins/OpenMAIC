@@ -669,6 +669,7 @@
     "open": "打开白板",
     "clear": "清空白板",
     "minimize": "最小化白板",
+    "recommended": "老师翻到白板了 — 点此查看",
     "ready": "白板已就绪",
     "readyHint": "AI 添加元素后将在此显示",
     "clearSuccess": "白板已清空",
